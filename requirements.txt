@@ -10,7 +10,7 @@ opentelemetry-exporter-otlp-proto-http>=1.45.2,<1.46
 opentelemetry-instrumentation-fastapi>=0.66b2,<0.66
 prometheus-client>=0.26,<0.27
 pytest>=9.1.1,<10
-pytest-asyncio>=1.4.0,<1.5
+pytest-asyncio>=1.5.0,<1.6
 respx>=0.23.1,<0.24
 # Phase 9b: the `vectorset` extra is REQUIRED, not optional, to exercise
 # Redis 8 vector-set commands (VADD/VSIM/VSETATTR/...) under fakeredis --

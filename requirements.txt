@@ -30,7 +30,7 @@ respx>=0.23.1,<0.24
 # `redis>=8.1` above already ships `.vset()`; `jsonpath_ng`/`numpy` are
 # purely a fakeredis-side (test double) requirement, since a real Redis 8
 # server parses FILTER server-side in C, not through this Python library.
-fakeredis[lua,vectorset]>=2.38.0,<3
+fakeredis[lua,vectorset]>=2.41.0,<3
 tiktoken>=0.14,<0.15
 google-genai>=2.24.0,<2.25
 sentencepiece>=0.2.2,<0.3

@@ -267,7 +267,10 @@ async def _anthropic_stream(model: str, *, tool_call: dict | None = None):
             {
                 "index": 0,
                 "content_block": {
-                    "type": "tool_use", "id": tool_call["id"], "name": tool_call["name"], "input": {}
+                    "type": "tool_use",
+                    "id": tool_call["id"],
+                    "name": tool_call["name"],
+                    "input": {},
                 },
             },
         )

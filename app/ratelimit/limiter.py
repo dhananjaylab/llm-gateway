@@ -92,9 +92,7 @@ class RateLimiter:
 
     # -- public API: team-level (Phase 2) -------------------------------------
 
-    async def check(
-        self, *, team: TeamConfig, estimated_tokens: int, priority: str
-    ) -> RateLimitDecision:
+    async def check(self, *, team: TeamConfig, estimated_tokens: int, priority: str) -> RateLimitDecision:
         return await self._check_bucket(
             rpm_key=f"rl:{team.team_id}:rpm",
             tpm_key=f"rl:{team.team_id}:tpm",

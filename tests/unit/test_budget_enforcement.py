@@ -44,9 +44,7 @@ def _post(client, monkeypatch, fake):
 
 
 def test_warning_header_fires_exactly_once_at_80_percent_crossing(client, monkeypatch, admin_headers):
-    patch = client.patch(
-        "/admin/budgets/data-science", json={"budget_cap_usd": 10.0}, headers=admin_headers
-    )
+    patch = client.patch("/admin/budgets/data-science", json={"budget_cap_usd": 10.0}, headers=admin_headers)
     assert patch.status_code == 200
 
     fake = _set_fixed_cost_per_call(client, cost_usd=3.0)
@@ -67,9 +65,7 @@ def test_warning_header_fires_exactly_once_at_80_percent_crossing(client, monkey
 
 
 def test_hard_cap_blocks_with_402_and_a_clear_reason(client, monkeypatch, admin_headers):
-    patch = client.patch(
-        "/admin/budgets/data-science", json={"budget_cap_usd": 5.0}, headers=admin_headers
-    )
+    patch = client.patch("/admin/budgets/data-science", json={"budget_cap_usd": 5.0}, headers=admin_headers)
     assert patch.status_code == 200
 
     fake = _set_fixed_cost_per_call(client, cost_usd=3.0)
@@ -93,9 +89,7 @@ def test_hard_cap_blocks_with_402_and_a_clear_reason(client, monkeypatch, admin_
     assert fake.call_count == 2
 
 
-def test_budget_precheck_never_calls_the_provider_when_already_over_cap(
-    client, monkeypatch, admin_headers
-):
+def test_budget_precheck_never_calls_the_provider_when_already_over_cap(client, monkeypatch, admin_headers):
     """Isolates Document 03 Journey C's "no wasted spend" guarantee as its
     own test, independent of the warning/crossing mechanics above."""
     client.patch("/admin/budgets/data-science", json={"budget_cap_usd": 1.0}, headers=admin_headers)
@@ -149,9 +143,7 @@ def test_patching_the_cap_after_spend_already_recorded_this_period_takes_effect_
 
     # Lower the cap now, AFTER spend already exists this period -- this
     # is the exact call sequence the old code silently ignored.
-    lowered = client.patch(
-        "/admin/budgets/data-science", json={"budget_cap_usd": 2.0}, headers=admin_headers
-    )
+    lowered = client.patch("/admin/budgets/data-science", json={"budget_cap_usd": 2.0}, headers=admin_headers)
     assert lowered.status_code == 200
     assert lowered.json()["budget_cap_usd"] == 2.0
 
@@ -164,7 +156,9 @@ def test_patching_the_cap_after_spend_already_recorded_this_period_takes_effect_
     assert body["cap_usd"] == 2.0
 
     # And raising it back up must take effect just as immediately.
-    raised = client.patch("/admin/budgets/data-science", json={"budget_cap_usd": 100.0}, headers=admin_headers)
+    raised = client.patch(
+        "/admin/budgets/data-science", json={"budget_cap_usd": 100.0}, headers=admin_headers
+    )
     assert raised.status_code == 200
 
     third = _post(client, monkeypatch, fake)

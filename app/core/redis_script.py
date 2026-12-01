@@ -53,8 +53,6 @@ class LuaScript:
         try:
             return await self._redis.evalsha(self._sha, len(keys), *keys, *args)
         except redis_exceptions.NoScriptError:
-            logger.warning(
-                "NOSCRIPT for %s — reloading and retrying once", self._name
-            )
+            logger.warning("NOSCRIPT for %s — reloading and retrying once", self._name)
             await self._load()
             return await self._redis.evalsha(self._sha, len(keys), *keys, *args)

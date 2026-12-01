@@ -49,9 +49,11 @@ class CacheSweeper:
                     continue
                 scope = vec_key.removeprefix("cache:sem:")
                 meta_key = f"cache:sem:{scope}:meta"
-                elements = await self._redis.vset().vrange(vec_key, 0, -1) if hasattr(
-                    self._redis.vset(), "vrange"
-                ) else []
+                elements = (
+                    await self._redis.vset().vrange(vec_key, 0, -1)
+                    if hasattr(self._redis.vset(), "vrange")
+                    else []
+                )
                 for element_id in elements:
                     if await self._redis.hexists(meta_key, element_id):
                         continue

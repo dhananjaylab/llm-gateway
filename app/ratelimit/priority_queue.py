@@ -78,9 +78,7 @@ class BatchPriorityQueue:
             deadline = time.monotonic() + self._max_wait
             while time.monotonic() < deadline:
                 await asyncio.sleep(self._poll_interval)
-                decision = await limiter.check(
-                    team=team, estimated_tokens=estimated_tokens, priority="batch"
-                )
+                decision = await limiter.check(team=team, estimated_tokens=estimated_tokens, priority="batch")
                 if decision.allowed:
                     return decision
             return decision

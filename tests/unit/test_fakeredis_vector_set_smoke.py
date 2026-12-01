@@ -84,7 +84,9 @@ async def test_vsim_filter_expression_actually_filters(fake_redis_v8):
     await vs.vadd("smoke:vec", [1.0, 0.0, 0.0, 0.0], "a", attributes={"team": "alpha"})
     await vs.vadd("smoke:vec", [0.999, 0.001, 0.0, 0.0], "b", attributes={"team": "beta"})
 
-    result = await vs.vsim("smoke:vec", [1.0, 0.0, 0.0, 0.0], count=5, with_scores=True, filter='.team == "beta"')
+    result = await vs.vsim(
+        "smoke:vec", [1.0, 0.0, 0.0, 0.0], count=5, with_scores=True, filter='.team == "beta"'
+    )
     assert set(result.keys()) == {"b"}
 
 

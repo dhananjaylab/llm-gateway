@@ -291,9 +291,7 @@ class FakeAdapter(ProviderAdapter):
                         model_served=provider_model,
                         tool_call_deltas=deltas,
                     )
-            usage = self.usage_override or Usage(
-                input_tokens=10, output_tokens=len(self.stream_chunks)
-            )
+            usage = self.usage_override or Usage(input_tokens=10, output_tokens=len(self.stream_chunks))
             yield UnifiedStreamChunk(
                 id="fake-stream-1",
                 provider=self.provider_name,

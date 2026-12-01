@@ -81,16 +81,12 @@ def request_fingerprint(request: UnifiedChatRequest) -> str:
     payload = {
         "model": request.model,
         "system": request.system,
-        "messages": [
-            {"role": m.role, "content": m.content} for m in request.messages
-        ],
+        "messages": [{"role": m.role, "content": m.content} for m in request.messages],
         "max_tokens": request.max_tokens,
         "temperature": request.temperature,
         "top_p": request.top_p,
         "stop": request.stop,
-        "response_format": (
-            request.response_format.model_dump() if request.response_format else None
-        ),
+        "response_format": (request.response_format.model_dump() if request.response_format else None),
     }
     raw = json.dumps(payload, sort_keys=True)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()

@@ -20,7 +20,7 @@ from app.caching.cache_gateway import CacheGateway
 from app.caching.exact_cache import ExactMatchCache
 from app.caching.semantic_cache import SemanticCache
 from app.core.config import GatewaySettings, TeamConfig
-from app.core.schema import ChatMessage, UnifiedChatResponse, UnifiedChatRequest, UnifiedChoice, Usage
+from app.core.schema import ChatMessage, UnifiedChatRequest, UnifiedChatResponse, UnifiedChoice, Usage
 
 
 class _ScriptedEmbedder:
@@ -38,13 +38,18 @@ class _ScriptedEmbedder:
 
 
 def _settings(**overrides) -> GatewaySettings:
-    defaults = dict(cache_enabled=True)
+    defaults = {"cache_enabled": True}
     defaults.update(overrides)
     return GatewaySettings(**defaults)
 
 
 def _team(**overrides) -> TeamConfig:
-    defaults = dict(team_id="data-science", api_key_hash="x", allowed_models=["openai:gpt-5.4"], semantic_cache_enabled=True)
+    defaults = {
+        "team_id": "data-science",
+        "api_key_hash": "x",
+        "allowed_models": ["openai:gpt-5.4"],
+        "semantic_cache_enabled": True,
+    }
     defaults.update(overrides)
     return TeamConfig(**defaults)
 
@@ -55,7 +60,11 @@ def _response(text: str, *, finish_reason: str = "stop") -> UnifiedChatResponse:
         provider="fake",
         model_requested="openai:gpt-5.4",
         model_served="gpt-5.4-served",
-        choices=[UnifiedChoice(index=0, message=ChatMessage(role="assistant", content=text), finish_reason=finish_reason)],
+        choices=[
+            UnifiedChoice(
+                index=0, message=ChatMessage(role="assistant", content=text), finish_reason=finish_reason
+            )
+        ],
         usage=Usage(input_tokens=5, output_tokens=5),
     )
 
@@ -64,11 +73,18 @@ def _gw(embedder, **settings_overrides):
     r = fakeredis.FakeAsyncRedis(decode_responses=True, version=(8, 0, 0))
     exact = ExactMatchCache(r, ttl_seconds=3600)
     semantic = SemanticCache(r, ttl_seconds=3600, similarity_threshold=0.97, max_entries_per_scope=5000)
-    return CacheGateway(exact_cache=exact, semantic_cache=semantic, embedding_provider=embedder, settings=_settings(**settings_overrides))
+    return CacheGateway(
+        exact_cache=exact,
+        semantic_cache=semantic,
+        embedding_provider=embedder,
+        settings=_settings(**settings_overrides),
+    )
 
 
 async def test_miss_then_write_through_then_exact_hit_on_byte_identical_request():
-    req = UnifiedChatRequest(model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="what is a token bucket?")])
+    req = UnifiedChatRequest(
+        model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="what is a token bucket?")]
+    )
     embedder = _ScriptedEmbedder({"what is a token bucket?": [1.0, 0.0, 0.0, 0.0]})
     gw = _gw(embedder)
     team = _team()
@@ -76,7 +92,13 @@ async def test_miss_then_write_through_then_exact_hit_on_byte_identical_request(
     first = await gw.lookup(request=req, team=team)
     assert first.layer == "miss"
 
-    await gw.write_through(request=req, team=team, response=_response("a token bucket refills over time"), provider="openai", cost_usd=0.002)
+    await gw.write_through(
+        request=req,
+        team=team,
+        response=_response("a token bucket refills over time"),
+        provider="openai",
+        cost_usd=0.002,
+    )
 
     second = await gw.lookup(request=req, team=team)
     assert second.layer == "exact"
@@ -86,8 +108,12 @@ async def test_miss_then_write_through_then_exact_hit_on_byte_identical_request(
 
 
 async def test_a_paraphrase_hits_the_semantic_layer_not_the_exact_layer():
-    original = UnifiedChatRequest(model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="what is a token bucket?")])
-    paraphrase = UnifiedChatRequest(model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="explain token buckets to me")])
+    original = UnifiedChatRequest(
+        model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="what is a token bucket?")]
+    )
+    paraphrase = UnifiedChatRequest(
+        model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="explain token buckets to me")]
+    )
     embedder = _ScriptedEmbedder(
         {
             "what is a token bucket?": [1.0, 0.0, 0.0, 0.0],
@@ -97,7 +123,13 @@ async def test_a_paraphrase_hits_the_semantic_layer_not_the_exact_layer():
     gw = _gw(embedder)
     team = _team()
 
-    await gw.write_through(request=original, team=team, response=_response("a token bucket refills over time"), provider="openai", cost_usd=0.002)
+    await gw.write_through(
+        request=original,
+        team=team,
+        response=_response("a token bucket refills over time"),
+        provider="openai",
+        cost_usd=0.002,
+    )
 
     hit = await gw.lookup(request=paraphrase, team=team)
     assert hit.layer == "semantic"
@@ -109,16 +141,22 @@ async def test_a_parameter_mismatch_on_an_otherwise_similar_request_is_still_a_m
     """Sec 4.5: similarity substitutes for prompt-text distance only, never
     for generation parameters."""
     original = UnifiedChatRequest(
-        model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="what is a token bucket?")], max_tokens=100
+        model="openai:gpt-5.4",
+        messages=[ChatMessage(role="user", content="what is a token bucket?")],
+        max_tokens=100,
     )
     same_text_different_params = UnifiedChatRequest(
-        model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="what is a token bucket?")], max_tokens=999
+        model="openai:gpt-5.4",
+        messages=[ChatMessage(role="user", content="what is a token bucket?")],
+        max_tokens=999,
     )
     embedder = _ScriptedEmbedder({"what is a token bucket?": [1.0, 0.0, 0.0, 0.0]})
     gw = _gw(embedder)
     team = _team()
 
-    await gw.write_through(request=original, team=team, response=_response("answer"), provider="openai", cost_usd=0.001)
+    await gw.write_through(
+        request=original, team=team, response=_response("answer"), provider="openai", cost_usd=0.001
+    )
 
     # Exact layer also misses (max_tokens is part of the exact fingerprint
     # too) -- falls through to semantic, which must ALSO refuse due to the
@@ -133,7 +171,13 @@ async def test_a_truncated_response_is_never_written_to_either_cache_layer():
     gw = _gw(embedder)
     team = _team()
 
-    await gw.write_through(request=req, team=team, response=_response("cut off mid-", finish_reason="length"), provider="openai", cost_usd=0.001)
+    await gw.write_through(
+        request=req,
+        team=team,
+        response=_response("cut off mid-", finish_reason="length"),
+        provider="openai",
+        cost_usd=0.001,
+    )
 
     assert (await gw.lookup(request=req, team=team)).layer == "miss"
 
@@ -146,12 +190,16 @@ async def test_a_tool_calling_request_is_never_written_even_if_write_through_is_
     from app.core.schema import ToolDefinition
 
     tool = ToolDefinition(name="get_weather", parameters={"type": "object"})
-    req = UnifiedChatRequest(model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="weather?")], tools=[tool])
+    req = UnifiedChatRequest(
+        model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="weather?")], tools=[tool]
+    )
     embedder = _ScriptedEmbedder({"weather?": [1.0, 0.0, 0.0, 0.0]})
     gw = _gw(embedder)
     team = _team()
 
-    await gw.write_through(request=req, team=team, response=_response("sunny"), provider="openai", cost_usd=0.001)
+    await gw.write_through(
+        request=req, team=team, response=_response("sunny"), provider="openai", cost_usd=0.001
+    )
 
     # Can't look it up through gw.lookup() (also ineligible), so check Redis directly.
     from app.caching.fingerprint import scope

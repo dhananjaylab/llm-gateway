@@ -125,9 +125,7 @@ class CircuitBreaker:
         check_text = (_SCRIPT_DIR / "circuit_check.lua").read_text(encoding="utf-8")
         self._check_script = LuaScript(redis, check_text, name="circuit_check")
 
-        record_filename = (
-            "circuit_record_error_rate.lua" if mode == "error_rate" else "circuit_record.lua"
-        )
+        record_filename = "circuit_record_error_rate.lua" if mode == "error_rate" else "circuit_record.lua"
         record_text = (_SCRIPT_DIR / record_filename).read_text(encoding="utf-8")
         self._record_script = LuaScript(redis, record_text, name=record_filename.removesuffix(".lua"))
 

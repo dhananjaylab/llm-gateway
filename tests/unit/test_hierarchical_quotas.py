@@ -40,7 +40,7 @@ def test_load_orgs_config_synthesizes_default_org_when_file_is_missing(tmp_path)
 
 def test_load_orgs_config_parses_a_real_file(tmp_path):
     p = tmp_path / "orgs.yaml"
-    p.write_text('orgs:\n  acme:\n    rpm_cap: 5\n    tpm_cap: 500\n    budget_cap_usd: 12.5\n')
+    p.write_text("orgs:\n  acme:\n    rpm_cap: 5\n    tpm_cap: 500\n    budget_cap_usd: 12.5\n")
     config = load_orgs_config(p)
     assert config.orgs["acme"].rpm_cap == 5
     assert config.orgs["acme"].budget_cap_usd == 12.5

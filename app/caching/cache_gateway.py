@@ -45,7 +45,9 @@ class CacheLookupResult:
     original_cost_usd: float | None = None
 
 
-def _ineligibility_reason(request: UnifiedChatRequest, team: TeamConfig, settings: GatewaySettings) -> str | None:
+def _ineligibility_reason(
+    request: UnifiedChatRequest, team: TeamConfig, settings: GatewaySettings
+) -> str | None:
     """Returns the first reason the request can't participate, or None if
     eligible. Ordered cheapest-check-first so a request that's obviously
     ineligible (e.g. streaming) never even evaluates the rest -- and, more
@@ -120,7 +122,9 @@ class CacheGateway:
             # embedding scored.
             return CacheLookupResult(layer="miss", scope=request_scope, similarity=similarity)
 
-        return _result_from_payload(payload, layer="semantic", scope_value=request_scope, similarity=similarity)
+        return _result_from_payload(
+            payload, layer="semantic", scope_value=request_scope, similarity=similarity
+        )
 
     async def write_through(
         self,

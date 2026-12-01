@@ -7,9 +7,9 @@ import pytest
 
 from app.core import config as config_module
 from app.core.schema import ChatMessage, UnifiedChatRequest
+from app.providers import registry as registry_module
 from app.providers.base import ProviderError
 from app.providers.gemini_adapter import GeminiAdapter
-from app.providers import registry as registry_module
 from tests.unit.conftest import DATA_SCIENCE_KEY
 
 
@@ -176,9 +176,7 @@ async def test_gemini_call_does_not_leak_model_field_into_request_body(monkeypat
         return httpx.Response(
             200,
             json={
-                "candidates": [
-                    {"content": {"parts": [{"text": "hi back"}]}, "finishReason": "STOP"}
-                ],
+                "candidates": [{"content": {"parts": [{"text": "hi back"}]}, "finishReason": "STOP"}],
                 "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 1},
             },
         )

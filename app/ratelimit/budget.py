@@ -163,9 +163,7 @@ class BudgetEnforcer:
                 cost_usd,
                 exc_info=True,
             )
-            return BudgetDecision(
-                allowed=True, spend_usd=0.0, cap_usd=team.budget_cap_usd, period=key
-            )
+            return BudgetDecision(allowed=True, spend_usd=0.0, cap_usd=team.budget_cap_usd, period=key)
 
         new_spend, cap, crossed_warning = raw
         crossed_warning = bool(int(crossed_warning))

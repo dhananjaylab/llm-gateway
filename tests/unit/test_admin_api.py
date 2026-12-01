@@ -54,9 +54,7 @@ def test_get_limits_404s_for_unknown_team(client, admin_headers):
 
 
 def test_patch_limits_404s_for_unknown_team(client, admin_headers):
-    resp = client.patch(
-        "/admin/limits/does-not-exist", json={"rpm_cap": 5}, headers=admin_headers
-    )
+    resp = client.patch("/admin/limits/does-not-exist", json={"rpm_cap": 5}, headers=admin_headers)
     assert resp.status_code == 404
 
 
@@ -124,9 +122,7 @@ def test_get_budget_404s_for_unknown_team(client, admin_headers):
 
 
 def test_patch_budget_writes_an_audit_entry(client, admin_headers):
-    resp = client.patch(
-        "/admin/budgets/product-eng", json={"budget_cap_usd": 999.0}, headers=admin_headers
-    )
+    resp = client.patch("/admin/budgets/product-eng", json={"budget_cap_usd": 999.0}, headers=admin_headers)
     assert resp.status_code == 200
     assert resp.json()["budget_cap_usd"] == 999.0
 
@@ -228,7 +224,8 @@ def test_patch_tier_takes_effect_on_the_very_next_request_with_no_restart(client
     test_patch_limits_takes_effect_on_the_very_next_request exactly:
     FallbackRouter.resolve_chain() must see the new chain immediately."""
     patch = client.patch(
-        "/admin/tiers/tier-3-local", json={"chain": ["ollama:llama3.2", "gemini:gemini-3.6-flash"]},
+        "/admin/tiers/tier-3-local",
+        json={"chain": ["ollama:llama3.2", "gemini:gemini-3.6-flash"]},
         headers=admin_headers,
     )
     assert patch.status_code == 200

@@ -199,9 +199,7 @@ class OpenAIAdapter(ProviderAdapter):
         try:
             resp = await self._client.post(url, json=payload, headers=headers)
         except httpx.TimeoutException as exc:
-            raise ProviderError(
-                "openai request timed out", retryable=True, error_type="timeout"
-            ) from exc
+            raise ProviderError("openai request timed out", retryable=True, error_type="timeout") from exc
         except httpx.TransportError as exc:
             raise ProviderError(
                 f"openai transport error: {exc}", retryable=True, error_type="transport_error"
@@ -312,9 +310,9 @@ class OpenAIAdapter(ProviderAdapter):
 
                 async for line in resp.aiter_lines():
                     if line.startswith("event:"):
-                        event_name = line[len("event:"):].strip()
+                        event_name = line[len("event:") :].strip()
                     elif line.startswith("data:"):
-                        data_lines.append(line[len("data:"):].strip())
+                        data_lines.append(line[len("data:") :].strip())
                     elif line == "":
                         # Blank line: end of SSE block — dispatch if we have data.
                         if event_name is not None and data_lines:
@@ -363,9 +361,7 @@ class OpenAIAdapter(ProviderAdapter):
                             elif event_name == "response.completed":
                                 response_obj = event_data.get("response") or {}
                                 usage_raw = response_obj.get("usage") or {}
-                                input_tokens_details = (
-                                    usage_raw.get("input_tokens_details") or {}
-                                )
+                                input_tokens_details = usage_raw.get("input_tokens_details") or {}
                                 served_model = response_obj.get("model", provider_model)
                                 yield UnifiedStreamChunk(
                                     id=chunk_id,
@@ -376,9 +372,7 @@ class OpenAIAdapter(ProviderAdapter):
                                     usage=Usage(
                                         input_tokens=usage_raw.get("input_tokens", 0),
                                         output_tokens=usage_raw.get("output_tokens", 0),
-                                        cache_read_input_tokens=input_tokens_details.get(
-                                            "cached_tokens", 0
-                                        ),
+                                        cache_read_input_tokens=input_tokens_details.get("cached_tokens", 0),
                                     ),
                                 )
 
@@ -400,9 +394,7 @@ class OpenAIAdapter(ProviderAdapter):
                         data_lines = []
 
         except httpx.TimeoutException as exc:
-            raise ProviderError(
-                "openai stream timed out", retryable=True, error_type="timeout"
-            ) from exc
+            raise ProviderError("openai stream timed out", retryable=True, error_type="timeout") from exc
         except httpx.TransportError as exc:
             raise ProviderError(
                 f"openai stream transport error: {exc}",

@@ -71,7 +71,9 @@ def _count_key(scope: str) -> str:
 
 
 class SemanticCache:
-    def __init__(self, redis: Redis, *, ttl_seconds: int, similarity_threshold: float, max_entries_per_scope: int) -> None:
+    def __init__(
+        self, redis: Redis, *, ttl_seconds: int, similarity_threshold: float, max_entries_per_scope: int
+    ) -> None:
         self._redis = redis
         self._ttl_seconds = ttl_seconds
         self._threshold = similarity_threshold

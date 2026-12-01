@@ -38,9 +38,7 @@ async def test_batch_request_queues_and_succeeds_once_capacity_frees_up(app, mon
     headers = {"X-Gateway-API-Key": DATA_SCIENCE_KEY}
 
     async with running_app_client(app) as client:
-        await app.state.team_store.update_team(
-            "data-science", {"rpm_cap": 1, "tpm_cap": 1_000_000}
-        )
+        await app.state.team_store.update_team("data-science", {"rpm_cap": 1, "tpm_cap": 1_000_000})
 
         # Exhaust the single RPM token.
         first = await client.post("/v1/chat/completions", json=_body("normal"), headers=headers)
@@ -71,9 +69,7 @@ async def test_normal_priority_is_denied_immediately_not_queued(app, monkeypatch
     headers = {"X-Gateway-API-Key": DATA_SCIENCE_KEY}
 
     async with running_app_client(app) as client:
-        await app.state.team_store.update_team(
-            "data-science", {"rpm_cap": 1, "tpm_cap": 1_000_000}
-        )
+        await app.state.team_store.update_team("data-science", {"rpm_cap": 1, "tpm_cap": 1_000_000})
         first = await client.post("/v1/chat/completions", json=_body("normal"), headers=headers)
         assert first.status_code == 200
 
@@ -98,9 +94,7 @@ async def test_batch_request_still_gets_429_if_capacity_never_frees_up(app, monk
     headers = {"X-Gateway-API-Key": DATA_SCIENCE_KEY}
 
     async with running_app_client(app) as client:
-        await app.state.team_store.update_team(
-            "data-science", {"rpm_cap": 1, "tpm_cap": 1_000_000}
-        )
+        await app.state.team_store.update_team("data-science", {"rpm_cap": 1, "tpm_cap": 1_000_000})
         first = await client.post("/v1/chat/completions", json=_body("normal"), headers=headers)
         assert first.status_code == 200
 
@@ -125,9 +119,7 @@ async def test_batch_request_does_not_queue_at_all_when_capacity_is_available(ap
     headers = {"X-Gateway-API-Key": DATA_SCIENCE_KEY}
 
     async with running_app_client(app) as client:
-        await app.state.team_store.update_team(
-            "data-science", {"rpm_cap": 100, "tpm_cap": 1_000_000}
-        )
+        await app.state.team_store.update_team("data-science", {"rpm_cap": 100, "tpm_cap": 1_000_000})
         loop = asyncio.get_event_loop()
         start = loop.time()
         resp = await client.post("/v1/chat/completions", json=_body("batch"), headers=headers)

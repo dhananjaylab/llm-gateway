@@ -47,9 +47,7 @@ def test_valid_key_disallowed_model_returns_403(client):
 
 def test_valid_key_allowed_model_reaches_the_provider_adapter(client, monkeypatch):
     fake = FakeAdapter(response_text="hi from data-science")
-    monkeypatch.setattr(
-        "app.api.v1_chat.resolve_model", lambda model_id: (fake, "gpt-5.4-served")
-    )
+    monkeypatch.setattr("app.api.v1_chat.resolve_model", lambda model_id: (fake, "gpt-5.4-served"))
 
     resp = client.post(
         "/v1/chat/completions",

@@ -189,7 +189,7 @@ async def test_redis_outage_fails_open_on_allow_request(breaker: CircuitBreaker,
     async def _boom(*_args, **_kwargs):
         raise redis_exceptions.ConnectionError("simulated redis outage")
 
-    monkeypatch.setattr(breaker._check_script, "eval", _boom)  # noqa: SLF001
+    monkeypatch.setattr(breaker._check_script, "eval", _boom)
 
     # A broken circuit-breaker STORE must not make every provider look
     # permanently tripped — see circuit_breaker.py's module docstring.
@@ -200,7 +200,7 @@ async def test_redis_outage_on_record_does_not_raise(breaker: CircuitBreaker, mo
     async def _boom(*_args, **_kwargs):
         raise redis_exceptions.ConnectionError("simulated redis outage")
 
-    monkeypatch.setattr(breaker._record_script, "eval", _boom)  # noqa: SLF001
+    monkeypatch.setattr(breaker._record_script, "eval", _boom)
 
     # Best-effort: recording must not blow up the request that already
     # succeeded/failed on its own terms.

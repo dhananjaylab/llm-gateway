@@ -75,12 +75,15 @@ def test_ttft_is_logged_on_first_chunk(client, monkeypatch, caplog):
         "messages": [{"role": "user", "content": "hi"}],
         "stream": True,
     }
-    with caplog.at_level(logging.INFO, logger="gateway.v1_chat"), client.stream(
-        "POST",
-        "/v1/chat/completions",
-        json=body,
-        headers={"X-Gateway-API-Key": DATA_SCIENCE_KEY},
-    ) as resp:
+    with (
+        caplog.at_level(logging.INFO, logger="gateway.v1_chat"),
+        client.stream(
+            "POST",
+            "/v1/chat/completions",
+            json=body,
+            headers={"X-Gateway-API-Key": DATA_SCIENCE_KEY},
+        ) as resp,
+    ):
         resp.read()
 
     ttft_records = [r for r in caplog.records if r.getMessage() == "time_to_first_token"]

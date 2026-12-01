@@ -168,8 +168,23 @@ def test_integration_workflow_does_not_run_on_every_pull_request(integration_doc
     assert "workflow_dispatch" in integration_doc["on"]
 
 
+def _compose_jobs(integration_doc: dict) -> list[dict]:
+    """Jobs that bring up the docker-compose stack. Phase 9b added a job
+    (`cache-real-redis`) that uses a plain Redis service container instead,
+    so the teardown/health-check guards below apply only to jobs that
+    actually start compose -- and the assert keeps this from silently
+    matching zero jobs if the step text is ever reworded."""
+    jobs = [
+        job
+        for job in integration_doc["jobs"].values()
+        if any("docker compose up" in s.get("run", "") for s in job["steps"])
+    ]
+    assert jobs, "expected at least one integration job that runs `docker compose up`"
+    return jobs
+
+
 def test_integration_workflow_always_tears_down_the_stack(integration_doc):
-    for job in integration_doc["jobs"].values():
+    for job in _compose_jobs(integration_doc):
         down_steps = [
             s
             for s in job["steps"]
@@ -185,10 +200,27 @@ def test_integration_workflow_always_tears_down_the_stack(integration_doc):
 def test_integration_workflow_health_check_uses_the_same_script_the_readme_documents(
     integration_doc,
 ):
-    for job in integration_doc["jobs"].values():
+    for job in _compose_jobs(integration_doc):
         wait_steps = [s for s in job["steps"] if "verify_stack_healthy.sh" in s.get("run", "")]
         assert wait_steps, f"job {job.get('name')} never waits on scripts/verify_stack_healthy.sh"
     assert (_REPO_ROOT / "scripts" / "verify_stack_healthy.sh").exists()
+
+
+def test_integration_workflow_cache_job_runs_against_real_redis_8_and_cannot_skip_silently(
+    integration_doc,
+):
+    """Phase 9b close-out: the cache job is the only place VADD/VSIM and
+    per-field HEXPIRE hit a real server. It must use a Redis 8 image and set
+    REQUIRE_REAL_REDIS so an outage FAILS the job instead of skipping every
+    test and reporting green."""
+    job = integration_doc["jobs"]["cache-real-redis"]
+    image = job["services"]["redis"]["image"]
+    assert image.startswith("redis:8"), f"cache job must use Redis 8, got {image}"
+    assert job["env"]["REQUIRE_REAL_REDIS"] == "1"
+    assert job["env"]["REDIS_URL"].startswith("redis://localhost:6379")
+    runs = [s.get("run", "") for s in job["steps"]]
+    assert any("tests/integration/test_cache_real_redis.py" in r for r in runs)
+    assert (_REPO_ROOT / "tests" / "integration" / "test_cache_real_redis.py").exists()
 
 
 def test_integration_workflow_load_test_job_is_opt_in_only(integration_doc):

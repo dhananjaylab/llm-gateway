@@ -17,7 +17,7 @@ from app.caching.cache_gateway import CacheGateway
 from app.caching.exact_cache import ExactMatchCache
 from app.caching.semantic_cache import SemanticCache
 from app.core.config import GatewaySettings, TeamConfig
-from app.core.schema import ChatMessage, UnifiedChatResponse, UnifiedChatRequest, UnifiedChoice, Usage
+from app.core.schema import ChatMessage, UnifiedChatRequest, UnifiedChatResponse, UnifiedChoice, Usage
 
 
 class _FixedVectorEmbedder:
@@ -37,7 +37,12 @@ def _settings() -> GatewaySettings:
 
 
 def _team(team_id: str, **overrides) -> TeamConfig:
-    defaults = dict(team_id=team_id, api_key_hash="x", allowed_models=["openai:gpt-5.4"], semantic_cache_enabled=True)
+    defaults = {
+        "team_id": team_id,
+        "api_key_hash": "x",
+        "allowed_models": ["openai:gpt-5.4"],
+        "semantic_cache_enabled": True,
+    }
     defaults.update(overrides)
     return TeamConfig(**defaults)
 
@@ -45,11 +50,18 @@ def _team(team_id: str, **overrides) -> TeamConfig:
 def _gateway(redis):
     exact = ExactMatchCache(redis, ttl_seconds=3600)
     semantic = SemanticCache(redis, ttl_seconds=3600, similarity_threshold=0.97, max_entries_per_scope=5000)
-    return CacheGateway(exact_cache=exact, semantic_cache=semantic, embedding_provider=_FixedVectorEmbedder(), settings=_settings())
+    return CacheGateway(
+        exact_cache=exact,
+        semantic_cache=semantic,
+        embedding_provider=_FixedVectorEmbedder(),
+        settings=_settings(),
+    )
 
 
 def _req() -> UnifiedChatRequest:
-    return UnifiedChatRequest(model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="what is a token bucket?")])
+    return UnifiedChatRequest(
+        model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="what is a token bucket?")]
+    )
 
 
 def _response(text: str) -> UnifiedChatResponse:
@@ -58,7 +70,9 @@ def _response(text: str) -> UnifiedChatResponse:
         provider="fake",
         model_requested="openai:gpt-5.4",
         model_served="gpt-5.4-served",
-        choices=[UnifiedChoice(index=0, message=ChatMessage(role="assistant", content=text), finish_reason="stop")],
+        choices=[
+            UnifiedChoice(index=0, message=ChatMessage(role="assistant", content=text), finish_reason="stop")
+        ],
         usage=Usage(input_tokens=5, output_tokens=5),
     )
 
@@ -68,7 +82,9 @@ async def test_two_different_teams_never_see_each_others_cached_answer():
     gw = _gateway(r)
     team_a, team_b = _team("team-a"), _team("team-b")
 
-    await gw.write_through(request=_req(), team=team_a, response=_response("answer-for-a"), provider="fake", cost_usd=0.001)
+    await gw.write_through(
+        request=_req(), team=team_a, response=_response("answer-for-a"), provider="fake", cost_usd=0.001
+    )
 
     hit_a = await gw.lookup(request=_req(), team=team_a)
     hit_b = await gw.lookup(request=_req(), team=team_b)
@@ -91,7 +107,11 @@ async def test_the_same_team_under_two_different_policies_never_cross():
     team_after = _team("team-c", policy=TeamPolicy(pii_redaction=True))
 
     await gw.write_through(
-        request=_req(), team=team_before, response=_response("answer-under-old-policy"), provider="fake", cost_usd=0.001
+        request=_req(),
+        team=team_before,
+        response=_response("answer-under-old-policy"),
+        provider="fake",
+        cost_usd=0.001,
     )
 
     hit_after_policy_change = await gw.lookup(request=_req(), team=team_after)
@@ -105,10 +125,13 @@ async def test_the_same_team_under_two_different_requested_models_never_cross():
     gw = _gateway(r)
     team = _team("team-d", allowed_models=["openai:gpt-5.4", "anthropic:claude-sonnet-5"])
 
-    await gw.write_through(request=_req(), team=team, response=_response("gpt-answer"), provider="fake", cost_usd=0.001)
+    await gw.write_through(
+        request=_req(), team=team, response=_response("gpt-answer"), provider="fake", cost_usd=0.001
+    )
 
     other_model_req = UnifiedChatRequest(
-        model="anthropic:claude-sonnet-5", messages=[ChatMessage(role="user", content="what is a token bucket?")]
+        model="anthropic:claude-sonnet-5",
+        messages=[ChatMessage(role="user", content="what is a token bucket?")],
     )
     hit = await gw.lookup(request=other_model_req, team=team)
     assert hit.layer == "miss"

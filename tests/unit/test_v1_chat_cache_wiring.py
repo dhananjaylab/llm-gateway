@@ -22,7 +22,6 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 import fakeredis
-import pytest
 from fastapi import Response
 
 from app.api.v1_chat import chat_completions
@@ -126,18 +125,21 @@ class _StubFallbackRouter:
 
 
 def _team(**overrides) -> TeamConfig:
-    defaults = dict(
-        team_id="data-science",
-        api_key_hash="x",
-        allowed_models=["openai:gpt-5.4"],
-        semantic_cache_enabled=True,
-    )
+    defaults = {
+        "team_id": "data-science",
+        "api_key_hash": "x",
+        "allowed_models": ["openai:gpt-5.4"],
+        "semantic_cache_enabled": True,
+    }
     defaults.update(overrides)
     return TeamConfig(**defaults)
 
 
 def _req(**overrides) -> UnifiedChatRequest:
-    defaults = dict(model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="what is a token bucket?")])
+    defaults = {
+        "model": "openai:gpt-5.4",
+        "messages": [ChatMessage(role="user", content="what is a token bucket?")],
+    }
     defaults.update(overrides)
     return UnifiedChatRequest(**defaults)
 
@@ -147,7 +149,12 @@ def _cache_gateway() -> CacheGateway:
     exact = ExactMatchCache(r, ttl_seconds=3600)
     semantic = SemanticCache(r, ttl_seconds=3600, similarity_threshold=0.97, max_entries_per_scope=5000)
     settings = GatewaySettings(cache_enabled=True)
-    return CacheGateway(exact_cache=exact, semantic_cache=semantic, embedding_provider=_FixedVectorEmbedder(), settings=settings)
+    return CacheGateway(
+        exact_cache=exact,
+        semantic_cache=semantic,
+        embedding_provider=_FixedVectorEmbedder(),
+        settings=settings,
+    )
 
 
 def _fake_http_request(app_state):
@@ -180,12 +187,16 @@ async def test_a_cache_hit_never_touches_rate_limiter_budget_or_fallback_router(
         provider="openai",
         model_requested="openai:gpt-5.4",
         model_served="gpt-5.4-served",
-        choices=[UnifiedChoice(index=0, message=ChatMessage(role="assistant", content="42"), finish_reason="stop")],
+        choices=[
+            UnifiedChoice(index=0, message=ChatMessage(role="assistant", content="42"), finish_reason="stop")
+        ],
         usage=Usage(input_tokens=5, output_tokens=5),
     )
     # Pre-populate the cache directly (bypassing the route) so the SECOND
     # call below is a guaranteed exact hit.
-    await cache_gateway.write_through(request=request, team=team, response=completed, provider="openai", cost_usd=0.002)
+    await cache_gateway.write_through(
+        request=request, team=team, response=completed, provider="openai", cost_usd=0.002
+    )
 
     app_state = _app_state(cache_gateway=cache_gateway, never_call_pipeline=True)
     http_request = _fake_http_request(app_state)
@@ -211,11 +222,17 @@ async def test_a_cache_miss_falls_through_to_the_pipeline_and_writes_through_on_
         provider="openai",
         model_requested="openai:gpt-5.4",
         model_served="gpt-5.4-served",
-        choices=[UnifiedChoice(index=0, message=ChatMessage(role="assistant", content="fresh answer"), finish_reason="stop")],
+        choices=[
+            UnifiedChoice(
+                index=0, message=ChatMessage(role="assistant", content="fresh answer"), finish_reason="stop"
+            )
+        ],
         usage=Usage(input_tokens=5, output_tokens=5),
     )
     stub_router = _StubFallbackRouter(completed)
-    app_state = _app_state(cache_gateway=cache_gateway, never_call_pipeline=False, stub_fallback_router=stub_router)
+    app_state = _app_state(
+        cache_gateway=cache_gateway, never_call_pipeline=False, stub_fallback_router=stub_router
+    )
     http_request = _fake_http_request(app_state)
     response = Response()
 
@@ -231,7 +248,9 @@ async def test_a_cache_miss_falls_through_to_the_pipeline_and_writes_through_on_
     app_state_2 = _app_state(cache_gateway=cache_gateway, never_call_pipeline=True)
     http_request_2 = _fake_http_request(app_state_2)
     response_2 = Response()
-    second = await chat_completions(request=request, http_request=http_request_2, response=response_2, team=team)
+    second = await chat_completions(
+        request=request, http_request=http_request_2, response=response_2, team=team
+    )
     assert second.choices[0].message.content == "fresh answer"
     assert response_2.headers["X-Gateway-Cache"] == "hit"
 
@@ -249,11 +268,17 @@ async def test_a_request_with_semantic_caching_off_for_the_team_never_enters_the
         provider="openai",
         model_requested="openai:gpt-5.4",
         model_served="gpt-5.4-served",
-        choices=[UnifiedChoice(index=0, message=ChatMessage(role="assistant", content="answer"), finish_reason="stop")],
+        choices=[
+            UnifiedChoice(
+                index=0, message=ChatMessage(role="assistant", content="answer"), finish_reason="stop"
+            )
+        ],
         usage=Usage(input_tokens=5, output_tokens=5),
     )
     stub_router = _StubFallbackRouter(completed)
-    app_state = _app_state(cache_gateway=cache_gateway, never_call_pipeline=False, stub_fallback_router=stub_router)
+    app_state = _app_state(
+        cache_gateway=cache_gateway, never_call_pipeline=False, stub_fallback_router=stub_router
+    )
     http_request = _fake_http_request(app_state)
     response = Response()
 

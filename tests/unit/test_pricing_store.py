@@ -29,9 +29,7 @@ def _bootstrap(**rows: ModelPricing) -> PricingTable:
 async def test_seed_from_yaml_if_empty_writes_every_configured_row(fake_redis):
     table: PricingTable = {}
     store = PricingStore(fake_redis, table=table)
-    bootstrap = _bootstrap(
-        **{"openai:gpt-5.4": ModelPricing(input_per_million=2.5, output_per_million=15.0)}
-    )
+    bootstrap = _bootstrap(**{"openai:gpt-5.4": ModelPricing(input_per_million=2.5, output_per_million=15.0)})
 
     seeded = await store.seed_from_yaml_if_empty(bootstrap)
 
@@ -42,9 +40,7 @@ async def test_seed_from_yaml_if_empty_writes_every_configured_row(fake_redis):
 async def test_seed_is_idempotent(fake_redis):
     table: PricingTable = {}
     store = PricingStore(fake_redis, table=table)
-    bootstrap = _bootstrap(
-        **{"openai:gpt-5.4": ModelPricing(input_per_million=2.5, output_per_million=15.0)}
-    )
+    bootstrap = _bootstrap(**{"openai:gpt-5.4": ModelPricing(input_per_million=2.5, output_per_million=15.0)})
     first = await store.seed_from_yaml_if_empty(bootstrap)
     second = await store.seed_from_yaml_if_empty(bootstrap)
     assert first == 1

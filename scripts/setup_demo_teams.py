@@ -95,28 +95,22 @@ async def main(redis_url: str | None, gateway_url: str) -> None:
 
         print()
         print("  Try it:")
-        print(f'    curl -s {gateway_url}/v1/chat/completions \\')
+        print(f"    curl -s {gateway_url}/v1/chat/completions \\")
         print(f'      -H "X-Gateway-API-Key: {_DEMO_RAW_KEYS["data-science"]}" \\')
         print('      -H "Content-Type: application/json" \\')
-        print(
-            "      -d '{\"model\": \"tier-1-reasoning\", "
-            '"messages": [{"role": "user", "content": "hi"}]}\''
-        )
+        print('      -d \'{"model": "tier-1-reasoning", "messages": [{"role": "user", "content": "hi"}]}\'')
         print("    (data-science is granted the tier-1-reasoning tier directly -- see config/teams.yaml)")
 
         if settings.gateway_admin_key:
             print()
             print("  Admin API:")
-            print(f'    curl -s {gateway_url}/admin/limits/data-science \\')
+            print(f"    curl -s {gateway_url}/admin/limits/data-science \\")
             print(f'      -H "X-Gateway-Admin-Key: {settings.gateway_admin_key}"')
 
         print()
         print("  Simulate an outage (chaos control on mock-providers):")
-        print('    curl -s -X POST http://localhost:9000/_chaos/config \\')
-        print(
-            "      -H \"Content-Type: application/json\" "
-            '-d \'{"provider": "openai", "error_rate": 1.0}\''
-        )
+        print("    curl -s -X POST http://localhost:9000/_chaos/config \\")
+        print('      -H "Content-Type: application/json" -d \'{"provider": "openai", "error_rate": 1.0}\'')
         print(_rule())
     finally:
         await redis.aclose()
@@ -125,8 +119,6 @@ async def main(redis_url: str | None, gateway_url: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--redis-url", default=None)
-    parser.add_argument(
-        "--gateway-url", default=os.environ.get("DEMO_GATEWAY_URL", "http://localhost:8000")
-    )
+    parser.add_argument("--gateway-url", default=os.environ.get("DEMO_GATEWAY_URL", "http://localhost:8000"))
     args = parser.parse_args()
     asyncio.run(main(args.redis_url, args.gateway_url))

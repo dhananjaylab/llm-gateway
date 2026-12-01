@@ -146,9 +146,7 @@ async def patch_limits(
     try:
         after = await store.update_team(team_id, changes)
     except KeyError as exc:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, detail={"error": {"type": "team_not_found"}}
-        ) from exc
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"error": {"type": "team_not_found"}}) from exc
 
     await request.app.state.audit_log.record(
         actor=actor,
@@ -219,9 +217,7 @@ async def patch_budget(
     try:
         after = await store.update_team(team_id, changes)
     except KeyError as exc:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, detail={"error": {"type": "team_not_found"}}
-        ) from exc
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"error": {"type": "team_not_found"}}) from exc
 
     await request.app.state.audit_log.record(
         actor=actor,
@@ -574,7 +570,9 @@ class CacheStatsView(BaseModel):
 
 
 @router.get("/cache/stats/{team_id}", response_model=CacheStatsView)
-async def get_cache_stats(team_id: str, request: Request, actor: str = Depends(require_admin)) -> CacheStatsView:
+async def get_cache_stats(
+    team_id: str, request: Request, actor: str = Depends(require_admin)
+) -> CacheStatsView:
     team = await request.app.state.team_store.get_team(team_id)
     if team is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"error": {"type": "team_not_found"}})
@@ -590,7 +588,10 @@ async def get_cache_stats(team_id: str, request: Request, actor: str = Depends(r
         semantic_entries = int(await redis.get(f"cache:sem:{s}:count") or 0)
         scopes.append(
             CacheScopeView(
-                requested_model=model_id, scope=s, exact_entries=exact_entries, semantic_entries=semantic_entries
+                requested_model=model_id,
+                scope=s,
+                exact_entries=exact_entries,
+                semantic_entries=semantic_entries,
             )
         )
 
@@ -608,7 +609,9 @@ class CachePurgeResult(BaseModel):
 
 
 @router.post("/cache/purge/{team_id}", response_model=CachePurgeResult)
-async def purge_cache(team_id: str, request: Request, actor: str = Depends(require_admin)) -> CachePurgeResult:
+async def purge_cache(
+    team_id: str, request: Request, actor: str = Depends(require_admin)
+) -> CachePurgeResult:
     """The incident-response path (docs/PHASE9B_KICKOFF_SCOPING.md Sec 9
     point 6): "ship rollback fast if something breaks" -- an operator who
     just discovered a bad cached answer should not need a deploy to clear

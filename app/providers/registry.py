@@ -39,22 +39,16 @@ def _adapters() -> dict[str, ProviderAdapter]:
     settings: ProviderSettings = get_provider_settings()
     adapters: dict[str, ProviderAdapter] = {}
     if settings.openai_api_key:
-        adapters["openai"] = OpenAIAdapter(
-            api_key=settings.openai_api_key, base_url=settings.openai_base_url
-        )
+        adapters["openai"] = OpenAIAdapter(api_key=settings.openai_api_key, base_url=settings.openai_base_url)
     if settings.anthropic_api_key:
         adapters["anthropic"] = AnthropicAdapter(
             api_key=settings.anthropic_api_key, base_url=settings.anthropic_base_url
         )
     if settings.gemini_api_key:
-        adapters["gemini"] = GeminiAdapter(
-            api_key=settings.gemini_api_key, base_url=settings.gemini_base_url
-        )
+        adapters["gemini"] = GeminiAdapter(api_key=settings.gemini_api_key, base_url=settings.gemini_base_url)
     # Ollama never requires a key for a local install, so it is always
     # registered (the base_url alone determines local vs. cloud).
-    adapters["ollama"] = OllamaAdapter(
-        base_url=settings.ollama_base_url, api_key=settings.ollama_api_key
-    )
+    adapters["ollama"] = OllamaAdapter(base_url=settings.ollama_base_url, api_key=settings.ollama_api_key)
     return adapters
 
 

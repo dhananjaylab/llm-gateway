@@ -11,7 +11,6 @@ own case, not one combined assertion.
 from __future__ import annotations
 
 import fakeredis
-import pytest
 
 from app.caching.cache_gateway import CacheGateway
 from app.caching.exact_cache import ExactMatchCache
@@ -35,15 +34,18 @@ class _SpyEmbeddingProvider:
 
 
 def _settings(**overrides) -> GatewaySettings:
-    defaults = dict(cache_enabled=True, cache_max_temperature=0.3)
+    defaults = {"cache_enabled": True, "cache_max_temperature": 0.3}
     defaults.update(overrides)
     return GatewaySettings(**defaults)
 
 
 def _team(**overrides) -> TeamConfig:
-    defaults = dict(
-        team_id="data-science", api_key_hash="x", allowed_models=["openai:gpt-5.4"], semantic_cache_enabled=True
-    )
+    defaults = {
+        "team_id": "data-science",
+        "api_key_hash": "x",
+        "allowed_models": ["openai:gpt-5.4"],
+        "semantic_cache_enabled": True,
+    }
     defaults.update(overrides)
     return TeamConfig(**defaults)
 
@@ -52,11 +54,13 @@ def _gateway(settings, embedder):
     r = fakeredis.FakeAsyncRedis(decode_responses=True, version=(8, 0, 0))
     exact = ExactMatchCache(r, ttl_seconds=3600)
     semantic = SemanticCache(r, ttl_seconds=3600, similarity_threshold=0.97, max_entries_per_scope=5000)
-    return CacheGateway(exact_cache=exact, semantic_cache=semantic, embedding_provider=embedder, settings=settings)
+    return CacheGateway(
+        exact_cache=exact, semantic_cache=semantic, embedding_provider=embedder, settings=settings
+    )
 
 
 def _req(**overrides) -> UnifiedChatRequest:
-    defaults = dict(model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="hi")])
+    defaults = {"model": "openai:gpt-5.4", "messages": [ChatMessage(role="user", content="hi")]}
     defaults.update(overrides)
     return UnifiedChatRequest(**defaults)
 

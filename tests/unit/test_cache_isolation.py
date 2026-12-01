@@ -37,9 +37,12 @@ def _settings() -> GatewaySettings:
 
 
 def _team(team_id: str, **overrides) -> TeamConfig:
-    defaults = dict(
-        team_id=team_id, api_key_hash="x", allowed_models=["openai:gpt-5.4"], semantic_cache_enabled=True
-    )
+    defaults = {
+        "team_id": team_id,
+        "api_key_hash": "x",
+        "allowed_models": ["openai:gpt-5.4"],
+        "semantic_cache_enabled": True,
+    }
     defaults.update(overrides)
     return TeamConfig(**defaults)
 

@@ -125,20 +125,21 @@ class _StubFallbackRouter:
 
 
 def _team(**overrides) -> TeamConfig:
-    defaults = dict(
-        team_id="data-science",
-        api_key_hash="x",
-        allowed_models=["openai:gpt-5.4"],
-        semantic_cache_enabled=True,
-    )
+    defaults = {
+        "team_id": "data-science",
+        "api_key_hash": "x",
+        "allowed_models": ["openai:gpt-5.4"],
+        "semantic_cache_enabled": True,
+    }
     defaults.update(overrides)
     return TeamConfig(**defaults)
 
 
 def _req(**overrides) -> UnifiedChatRequest:
-    defaults = dict(
-        model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="what is a token bucket?")]
-    )
+    defaults = {
+        "model": "openai:gpt-5.4",
+        "messages": [ChatMessage(role="user", content="what is a token bucket?")],
+    }
     defaults.update(overrides)
     return UnifiedChatRequest(**defaults)
 

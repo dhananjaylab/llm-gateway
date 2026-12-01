@@ -34,18 +34,18 @@ class _SpyEmbeddingProvider:
 
 
 def _settings(**overrides) -> GatewaySettings:
-    defaults = dict(cache_enabled=True, cache_max_temperature=0.3)
+    defaults = {"cache_enabled": True, "cache_max_temperature": 0.3}
     defaults.update(overrides)
     return GatewaySettings(**defaults)
 
 
 def _team(**overrides) -> TeamConfig:
-    defaults = dict(
-        team_id="data-science",
-        api_key_hash="x",
-        allowed_models=["openai:gpt-5.4"],
-        semantic_cache_enabled=True,
-    )
+    defaults = {
+        "team_id": "data-science",
+        "api_key_hash": "x",
+        "allowed_models": ["openai:gpt-5.4"],
+        "semantic_cache_enabled": True,
+    }
     defaults.update(overrides)
     return TeamConfig(**defaults)
 
@@ -60,7 +60,7 @@ def _gateway(settings, embedder):
 
 
 def _req(**overrides) -> UnifiedChatRequest:
-    defaults = dict(model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="hi")])
+    defaults = {"model": "openai:gpt-5.4", "messages": [ChatMessage(role="user", content="hi")]}
     defaults.update(overrides)
     return UnifiedChatRequest(**defaults)
 

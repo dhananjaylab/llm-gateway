@@ -29,7 +29,7 @@ def _team(**policy_kwargs) -> TeamConfig:
 
 
 def _request(**overrides) -> UnifiedChatRequest:
-    defaults = dict(model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="hi")])
+    defaults = {"model": "openai:gpt-5.4", "messages": [ChatMessage(role="user", content="hi")]}
     defaults.update(overrides)
     return UnifiedChatRequest(**defaults)
 

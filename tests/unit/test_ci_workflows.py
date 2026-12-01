@@ -26,18 +26,10 @@ _DEPENDABOT_PATH = _REPO_ROOT / ".github" / "dependabot.yml"
 
 
 _YAML_1_1_BOOLS = {
-    "yes": True,
-    "Yes": True,
-    "YES": True,
-    "true": True,
-    "True": True,
-    "TRUE": True,
-    "no": False,
-    "No": False,
-    "NO": False,
-    "false": False,
-    "False": False,
-    "FALSE": False,
+    "yes": True, "Yes": True, "YES": True,
+    "true": True, "True": True, "TRUE": True,
+    "no": False, "No": False, "NO": False,
+    "false": False, "False": False, "FALSE": False,
 }
 # "on"/"off" (in any casing) are the one corner of YAML 1.1's bool literal
 # set that GitHub Actions workflows rely on staying a plain STRING -- `on:`
@@ -52,13 +44,13 @@ _KEEP_AS_STRING = {"on", "On", "ON", "off", "Off", "OFF"}
 def _bool_constructor(loader: yaml.SafeLoader, node: yaml.ScalarNode):
     """
     Convert YAML boolean literals to Python booleans while preserving configured values as strings.
-
+    
     Parameters:
-        loader (yaml.SafeLoader): YAML loader constructing the scalar value.
-        node (yaml.ScalarNode): Scalar node to convert.
-
+    	loader (yaml.SafeLoader): YAML loader constructing the scalar value.
+    	node (yaml.ScalarNode): Scalar node to convert.
+    
     Returns:
-        The preserved string or corresponding Python boolean value.
+    	The preserved string or corresponding Python boolean value.
     """
     value = loader.construct_scalar(node)
     if value in _KEEP_AS_STRING:
@@ -76,12 +68,12 @@ _WorkflowSafeLoader.add_constructor("tag:yaml.org,2002:bool", _bool_constructor)
 def _load(path: Path) -> dict:
     """
     Load a workflow YAML file into a dictionary.
-
+    
     Parameters:
-        path (Path): Path to the YAML workflow file.
-
+    	path (Path): Path to the YAML workflow file.
+    
     Returns:
-        dict: Parsed workflow configuration.
+    	dict: Parsed workflow configuration.
     """
     with open(path, encoding="utf-8") as f:
         return yaml.load(f, Loader=_WorkflowSafeLoader)
@@ -91,9 +83,9 @@ def _load(path: Path) -> dict:
 def ci_doc() -> dict:
     """
     Load the CI workflow configuration.
-
+    
     Returns:
-        dict: The parsed contents of the CI workflow file.
+    	dict: The parsed contents of the CI workflow file.
     """
     assert (_WORKFLOWS_DIR / "ci.yml").exists()
     return _load(_WORKFLOWS_DIR / "ci.yml")
@@ -103,7 +95,7 @@ def ci_doc() -> dict:
 def integration_doc() -> dict:
     """
     Load and parse the integration workflow configuration.
-
+    
     Returns:
         dict: The parsed contents of integration.yml.
     """
@@ -176,19 +168,28 @@ def test_integration_workflow_does_not_run_on_every_pull_request(integration_doc
     assert "workflow_dispatch" in integration_doc["on"]
 
 
-def _docker_compose_jobs(integration_doc):
+def _compose_jobs(integration_doc: dict) -> list[dict]:
+    """Jobs that bring up the docker-compose stack. Phase 9b added a job
+    (`cache-real-redis`) that uses a plain Redis service container instead,
+    so the teardown/health-check guards below apply only to jobs that
+    actually start compose -- and the assert keeps this from silently
+    matching zero jobs if the step text is ever reworded."""
     jobs = [
         job
         for job in integration_doc["jobs"].values()
-        if any("docker compose up" in step.get("run", "") for step in job["steps"])
+        if any("docker compose up" in s.get("run", "") for s in job["steps"])
     ]
-    assert jobs, "integration workflow has no jobs that start the Compose stack"
+    assert jobs, "expected at least one integration job that runs `docker compose up`"
     return jobs
 
 
 def test_integration_workflow_always_tears_down_the_stack(integration_doc):
-    for job in _docker_compose_jobs(integration_doc):
-        down_steps = [s for s in job["steps"] if "docker compose down" in s.get("run", "")]
+    for job in _compose_jobs(integration_doc):
+        down_steps = [
+            s
+            for s in job["steps"]
+            if "docker compose down" in s.get("run", "")
+        ]
         assert down_steps, f"job {job.get('name')} never tears the stack down"
         assert down_steps[0].get("if") == "always()", (
             "teardown must run even if an earlier step failed, or a failed CI run "
@@ -199,10 +200,27 @@ def test_integration_workflow_always_tears_down_the_stack(integration_doc):
 def test_integration_workflow_health_check_uses_the_same_script_the_readme_documents(
     integration_doc,
 ):
-    for job in _docker_compose_jobs(integration_doc):
+    for job in _compose_jobs(integration_doc):
         wait_steps = [s for s in job["steps"] if "verify_stack_healthy.sh" in s.get("run", "")]
         assert wait_steps, f"job {job.get('name')} never waits on scripts/verify_stack_healthy.sh"
     assert (_REPO_ROOT / "scripts" / "verify_stack_healthy.sh").exists()
+
+
+def test_integration_workflow_cache_job_runs_against_real_redis_8_and_cannot_skip_silently(
+    integration_doc,
+):
+    """Phase 9b close-out: the cache job is the only place VADD/VSIM and
+    per-field HEXPIRE hit a real server. It must use a Redis 8 image and set
+    REQUIRE_REAL_REDIS so an outage FAILS the job instead of skipping every
+    test and reporting green."""
+    job = integration_doc["jobs"]["cache-real-redis"]
+    image = job["services"]["redis"]["image"]
+    assert image.startswith("redis:8"), f"cache job must use Redis 8, got {image}"
+    assert job["env"]["REQUIRE_REAL_REDIS"] == "1"
+    assert job["env"]["REDIS_URL"].startswith("redis://localhost:6379")
+    runs = [s.get("run", "") for s in job["steps"]]
+    assert any("tests/integration/test_cache_real_redis.py" in r for r in runs)
+    assert (_REPO_ROOT / "tests" / "integration" / "test_cache_real_redis.py").exists()
 
 
 def test_integration_workflow_load_test_job_is_opt_in_only(integration_doc):

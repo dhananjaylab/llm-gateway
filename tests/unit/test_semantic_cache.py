@@ -22,7 +22,7 @@ def fake_redis_v8():
 
 
 def _cache(fake_redis_v8, **overrides) -> SemanticCache:
-    defaults = dict(ttl_seconds=3600, similarity_threshold=0.97, max_entries_per_scope=5000)
+    defaults = {"ttl_seconds": 3600, "similarity_threshold": 0.97, "max_entries_per_scope": 5000}
     defaults.update(overrides)
     return SemanticCache(fake_redis_v8, **defaults)
 

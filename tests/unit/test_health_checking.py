@@ -235,7 +235,7 @@ async def test_run_one_round_probes_every_configured_pair_exactly_once(tracker: 
         probe_timeout_seconds=1.0,
     )
 
-    await checker._run_one_round(_resolve)  # noqa: SLF001 - testing the round directly, not the sleep loop
+    await checker._run_one_round(_resolve)
 
     for adapter in adapters.values():
         assert adapter.call_count == 1
@@ -266,7 +266,7 @@ async def test_run_one_round_skips_a_pair_whose_resolver_blows_up_without_crashi
         probe_timeout_seconds=1.0,
     )
 
-    await checker._run_one_round(_resolve)  # noqa: SLF001
+    await checker._run_one_round(_resolve)
 
     assert good.call_count == 1
     status = await tracker.get_status(provider="fake", model="gpt-5.4")

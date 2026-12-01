@@ -195,9 +195,7 @@ def test_ollama_response_normalizes_message_content_and_eval_counts():
         "eval_count": 8,
     }
     adapter = OllamaAdapter(base_url="http://localhost:11434")
-    unified = adapter.translate_response(
-        raw, request=_request("ollama:llama3.2"), provider_model="llama3.2"
-    )
+    unified = adapter.translate_response(raw, request=_request("ollama:llama3.2"), provider_model="llama3.2")
 
     assert unified.provider == "ollama"
     assert unified.model_served == "llama3.2"
@@ -216,9 +214,7 @@ def test_ollama_response_mints_an_id_since_ollama_has_none():
         "eval_count": 1,
     }
     adapter = OllamaAdapter()
-    unified = adapter.translate_response(
-        raw, request=_request("ollama:llama3.2"), provider_model="llama3.2"
-    )
+    unified = adapter.translate_response(raw, request=_request("ollama:llama3.2"), provider_model="llama3.2")
     assert unified.id.startswith("gw-")
 
 
@@ -263,9 +259,7 @@ def test_all_three_providers_produce_the_same_response_shape():
         provider_model="llama3.2",
     )
 
-    assert {type(r) for r in (openai_unified, anthropic_unified, ollama_unified)} == {
-        type(openai_unified)
-    }
+    assert {type(r) for r in (openai_unified, anthropic_unified, ollama_unified)} == {type(openai_unified)}
     for unified in (openai_unified, anthropic_unified, ollama_unified):
         assert unified.choices[0].message.content == "x"
         assert unified.choices[0].finish_reason == "stop"

@@ -76,9 +76,7 @@ class TestOpenAITranslation:
         assert payload["model"] == "gpt-5.6-sol"
 
     def test_no_instructions_when_system_absent(self):
-        payload = self.adapter.translate_request(
-            _unified_request(system=None), provider_model="gpt-5.6-sol"
-        )
+        payload = self.adapter.translate_request(_unified_request(system=None), provider_model="gpt-5.6-sol")
         assert "instructions" not in payload
         assert payload["input"][0]["role"] == "user"
 
@@ -95,22 +93,16 @@ class TestAnthropicTranslation:
         self.adapter = AnthropicAdapter(api_key="sk-ant-test")
 
     def test_system_prompt_is_top_level_field_not_a_message(self):
-        payload = self.adapter.translate_request(
-            _unified_request(), provider_model="claude-sonnet-5"
-        )
+        payload = self.adapter.translate_request(_unified_request(), provider_model="claude-sonnet-5")
         assert payload["system"] == "You are a helpful enterprise assistant."
         assert all(m["role"] != "system" for m in payload["messages"])
 
     def test_max_tokens_key_is_max_tokens_and_required(self):
-        payload = self.adapter.translate_request(
-            _unified_request(), provider_model="claude-sonnet-5"
-        )
+        payload = self.adapter.translate_request(_unified_request(), provider_model="claude-sonnet-5")
         assert payload["max_tokens"] == 256
 
     def test_stop_sequences_key_is_stop_sequences(self):
-        payload = self.adapter.translate_request(
-            _unified_request(), provider_model="claude-sonnet-5"
-        )
+        payload = self.adapter.translate_request(_unified_request(), provider_model="claude-sonnet-5")
         assert payload["stop_sequences"] == ["\n\nEND"]
         assert "stop" not in payload
 

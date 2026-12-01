@@ -408,9 +408,7 @@ async def test_streaming_mid_stream_failure_still_bills_the_partial_content(app,
             input_per_million=2.0, output_per_million=10.0
         )
 
-        budget_before = await client.get(
-            "/admin/budgets/data-science", headers=admin_headers
-        )
+        budget_before = await client.get("/admin/budgets/data-science", headers=admin_headers)
         spend_before = budget_before.json()["spend_usd"]
 
         async with client.stream(
@@ -422,9 +420,7 @@ async def test_streaming_mid_stream_failure_still_bills_the_partial_content(app,
             assert resp.status_code == 200
             await resp.aread()
 
-        budget_after = await client.get(
-            "/admin/budgets/data-science", headers=admin_headers
-        )
+        budget_after = await client.get("/admin/budgets/data-science", headers=admin_headers)
         spend_after = budget_after.json()["spend_usd"]
 
     assert spend_after > spend_before, (

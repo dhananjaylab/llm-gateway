@@ -269,9 +269,7 @@ async def chat_completions(
     org: OrgConfig | None = None
 
     try:
-        with internal_span(
-            tracer, "auth.rate_limit_check", **{"gen_ai.client.team_id": team.team_id}
-        ):
+        with internal_span(tracer, "auth.rate_limit_check", **{"gen_ai.client.team_id": team.team_id}):
             enforce_model_allowed(team, request.model)
 
             # Phase 9b: policy injection now runs HERE -- see module

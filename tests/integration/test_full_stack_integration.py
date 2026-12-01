@@ -52,9 +52,7 @@ async def _generous_limits(client: httpx.AsyncClient) -> None:
     await client.patch(
         "/admin/limits/data-science", json={"rpm_cap": 1000, "tpm_cap": 10_000_000}, headers=ADMIN_HEADERS
     )
-    await client.patch(
-        "/admin/budgets/data-science", json={"budget_cap_usd": 1000.0}, headers=ADMIN_HEADERS
-    )
+    await client.patch("/admin/budgets/data-science", json={"budget_cap_usd": 1000.0}, headers=ADMIN_HEADERS)
 
 
 async def _wait_for_full_rpm_bucket(client: httpx.AsyncClient, *, team_id: str, rpm_cap: int) -> None:
@@ -208,9 +206,7 @@ async def test_streaming_response_arrives_in_order_and_intact():
             "messages": [{"role": "user", "content": "hi"}],
             "stream": True,
         }
-        async with client.stream(
-            "POST", "/v1/chat/completions", json=body, headers=TEAM_HEADERS
-        ) as resp:
+        async with client.stream("POST", "/v1/chat/completions", json=body, headers=TEAM_HEADERS) as resp:
             assert resp.status_code == 200
             raw_text = "".join([chunk async for chunk in resp.aiter_text()])
 

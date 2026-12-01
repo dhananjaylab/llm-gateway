@@ -17,7 +17,6 @@ is that bug's own regression test.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from types import SimpleNamespace
 
 import fakeredis
 import pytest
@@ -73,7 +72,11 @@ async def _build_app(*, with_cache_gateway: bool = True):
     redis = fakeredis.FakeAsyncRedis(decode_responses=True, version=(8, 0, 0))
     team_store = TeamConfigStore(redis)
     await team_store._write_team(
-        TeamConfig(team_id="data-science", api_key_hash="sha256:x", allowed_models=["openai:gpt-5.4", "ollama:llama3.2"])
+        TeamConfig(
+            team_id="data-science",
+            api_key_hash="sha256:x",
+            allowed_models=["openai:gpt-5.4", "ollama:llama3.2"],
+        )
     )
 
     app = FastAPI()
@@ -85,7 +88,9 @@ async def _build_app(*, with_cache_gateway: bool = True):
 
     if with_cache_gateway:
         exact = ExactMatchCache(redis, ttl_seconds=3600)
-        semantic = SemanticCache(redis, ttl_seconds=3600, similarity_threshold=0.97, max_entries_per_scope=5000)
+        semantic = SemanticCache(
+            redis, ttl_seconds=3600, similarity_threshold=0.97, max_entries_per_scope=5000
+        )
         app.state.cache_gateway = CacheGateway(
             exact_cache=exact,
             semantic_cache=semantic,
@@ -105,7 +110,9 @@ def _response(text="answer") -> UnifiedChatResponse:
         provider="fake",
         model_requested="openai:gpt-5.4",
         model_served="gpt-5.4-served",
-        choices=[UnifiedChoice(index=0, message=ChatMessage(role="assistant", content=text), finish_reason="stop")],
+        choices=[
+            UnifiedChoice(index=0, message=ChatMessage(role="assistant", content=text), finish_reason="stop")
+        ],
         usage=Usage(input_tokens=5, output_tokens=5),
     )
 
@@ -165,7 +172,9 @@ async def test_patch_limits_accepts_and_persists_semantic_cache_enabled(admin_he
 async def test_patch_limits_semantic_cache_change_is_audit_logged(admin_headers):
     app = await _build_app()
     async with _client(app) as client:
-        await client.patch("/admin/limits/data-science", json={"semantic_cache_enabled": True}, headers=admin_headers)
+        await client.patch(
+            "/admin/limits/data-science", json={"semantic_cache_enabled": True}, headers=admin_headers
+        )
     entries = await app.state.audit_log.recent()
     assert entries[0]["action"] == "patch_limits"
     assert entries[0]["before"]["semantic_cache_enabled"] is False
@@ -180,7 +189,9 @@ async def test_cache_stats_reflects_entries_written_through_the_gateway(admin_he
     team = await app.state.team_store.get_team("data-science", use_cache=False)
     team = team.model_copy(update={"semantic_cache_enabled": True})
     req = UnifiedChatRequest(model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="hi")])
-    await app.state.cache_gateway.write_through(request=req, team=team, response=_response(), provider="fake", cost_usd=0.001)
+    await app.state.cache_gateway.write_through(
+        request=req, team=team, response=_response(), provider="fake", cost_usd=0.001
+    )
 
     async with _client(app) as client:
         resp = await client.get("/admin/cache/stats/data-science", headers=admin_headers)
@@ -210,7 +221,9 @@ async def test_purge_removes_every_scope_for_the_team_and_audit_logs_it(admin_he
         update={"semantic_cache_enabled": True}
     )
     req = UnifiedChatRequest(model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="hi")])
-    await app.state.cache_gateway.write_through(request=req, team=team, response=_response(), provider="fake", cost_usd=0.001)
+    await app.state.cache_gateway.write_through(
+        request=req, team=team, response=_response(), provider="fake", cost_usd=0.001
+    )
     s = scope(team=team, requested_model="openai:gpt-5.4")
     assert await app.state.cache_gateway._exact.get(scope=s, request=req) is not None
 
@@ -227,11 +240,18 @@ async def test_purge_removes_every_scope_for_the_team_and_audit_logs_it(admin_he
 async def test_purge_does_not_touch_another_teams_cache(admin_headers):
     app = await _build_app()
     await app.state.team_store._write_team(
-        TeamConfig(team_id="other", api_key_hash="sha256:y", allowed_models=["openai:gpt-5.4"], semantic_cache_enabled=True)
+        TeamConfig(
+            team_id="other",
+            api_key_hash="sha256:y",
+            allowed_models=["openai:gpt-5.4"],
+            semantic_cache_enabled=True,
+        )
     )
     other = await app.state.team_store.get_team("other", use_cache=False)
     req = UnifiedChatRequest(model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="hi")])
-    await app.state.cache_gateway.write_through(request=req, team=other, response=_response(), provider="fake", cost_usd=0.001)
+    await app.state.cache_gateway.write_through(
+        request=req, team=other, response=_response(), provider="fake", cost_usd=0.001
+    )
 
     async with _client(app) as client:
         await client.post("/admin/cache/purge/data-science", headers=admin_headers)

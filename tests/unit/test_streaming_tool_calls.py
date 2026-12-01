@@ -105,10 +105,7 @@ def _reconstruct_tool_calls(chunks: list) -> list[ToolCall]:
                 names[delta.index] = delta.name
             fragments[delta.index].append(delta.arguments_delta)
 
-    return [
-        ToolCall(id=ids[i], name=names[i], arguments="".join(fragments[i]))
-        for i in order
-    ]
+    return [ToolCall(id=ids[i], name=names[i], arguments="".join(fragments[i])) for i in order]
 
 
 # ============================================================================
@@ -231,7 +228,10 @@ async def test_anthropic_streaming_tool_call_reconstructs_to_the_non_streaming_s
                 {
                     "index": 0,
                     "content_block": {
-                        "type": "tool_use", "id": "toolu_1", "name": "get_weather", "input": {}
+                        "type": "tool_use",
+                        "id": "toolu_1",
+                        "name": "get_weather",
+                        "input": {},
                     },
                 },
             ),
@@ -338,7 +338,10 @@ async def test_anthropic_streaming_interleaves_text_and_tool_call_blocks(monkeyp
                 {
                     "index": 1,
                     "content_block": {
-                        "type": "tool_use", "id": "toolu_c", "name": "get_weather", "input": {}
+                        "type": "tool_use",
+                        "id": "toolu_c",
+                        "name": "get_weather",
+                        "input": {},
                     },
                 },
             ),
@@ -389,8 +392,13 @@ async def test_ollama_streaming_tool_call_reconstructs_to_the_non_streaming_shap
             }
         ),
         json.dumps(
-            {"model": "llama3.2", "message": {"role": "assistant", "content": ""}, "done": True,
-             "prompt_eval_count": 5, "eval_count": 3}
+            {
+                "model": "llama3.2",
+                "message": {"role": "assistant", "content": ""},
+                "done": True,
+                "prompt_eval_count": 5,
+                "eval_count": 3,
+            }
         ),
     ]
     body = "\n".join(lines) + "\n"

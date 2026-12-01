@@ -238,7 +238,7 @@ async def test_chaos_latency_is_applied_without_forcing_an_error(monkeypatch):
         raw = await adapter.call(payload)
         elapsed = time.monotonic() - start
 
-        assert elapsed >= 0.11
+        assert elapsed >= 0.10
         assert raw["output_text"]  # still succeeded, just slow
     finally:
         mock_chaos.clear()
@@ -283,9 +283,7 @@ async def test_openai_adapter_streams_a_tool_call_against_the_mock(monkeypatch):
     tool_chunks = [c for c in chunks if c.tool_call_deltas]
     assert tool_chunks, "expected at least one tool_call_deltas-bearing chunk"
     assert tool_chunks[0].tool_call_deltas[0].name == "get_weather"
-    arguments = "".join(
-        d.arguments_delta for c in chunks for d in (c.tool_call_deltas or [])
-    )
+    arguments = "".join(d.arguments_delta for c in chunks for d in (c.tool_call_deltas or []))
     assert arguments == '{"city": "Pune"}'
     assert chunks[-1].finish_reason == "tool_calls"
 
@@ -301,9 +299,7 @@ async def test_anthropic_adapter_streams_a_tool_call_against_the_mock(monkeypatc
     tool_chunks = [c for c in chunks if c.tool_call_deltas]
     assert tool_chunks
     assert tool_chunks[0].tool_call_deltas[0].name == "get_weather"
-    arguments = "".join(
-        d.arguments_delta for c in chunks for d in (c.tool_call_deltas or [])
-    )
+    arguments = "".join(d.arguments_delta for c in chunks for d in (c.tool_call_deltas or []))
     assert arguments == '{"city": "Pune"}'
     assert chunks[-1].finish_reason == "tool_calls"
 

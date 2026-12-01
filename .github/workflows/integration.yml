@@ -95,6 +95,55 @@ jobs:
         if: always()
         run: docker compose down -v
 
+  cache-real-redis:
+    # Phase 9b close-out: the semantic/exact cache against a REAL Redis 8
+    # server and the REAL FastEmbed model. The unit suite proves the logic
+    # under fakeredis (an emulation); this job is the only place VADD/VSIM
+    # and per-field HEXPIRE run on the real server. Deliberately NOT the
+    # full docker-compose stack -- one Redis service container is all the
+    # cache tests need, so this finishes in a couple of minutes.
+    name: Cache vs real Redis 8 + FastEmbed
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      REDIS_URL: redis://localhost:6379/0
+      # A Redis outage must fail this job, not skip its tests.
+      REQUIRE_REAL_REDIS: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - run: pip install -r requirements.txt
+
+      # FastEmbed downloads BAAI/bge-small-en-v1.5 (~130 MB) from Hugging
+      # Face on first use; cache it so reruns don't re-download.
+      - uses: actions/cache@v5
+        with:
+          path: /tmp/fastembed_cache
+          key: fastembed-bge-small-en-v1.5
+      - name: Cache location for FastEmbed model
+        run: echo "FASTEMBED_CACHE_PATH=/tmp/fastembed_cache" >> "$GITHUB_ENV"
+
+      # -rs prints skip reasons: the only acceptable skip here is the
+      # FastEmbed test if Hugging Face is unreachable from the runner.
+      - name: Run cache integration tests
+        run: pytest tests/integration/test_cache_real_redis.py -v -rs
+
   load-test:
     name: k6 load test (opt-in)
     runs-on: ubuntu-latest

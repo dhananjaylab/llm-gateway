@@ -218,9 +218,7 @@ def get_provider_settings() -> ProviderSettings:
         anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY"),
         anthropic_base_url=os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com"),
         anthropic_max_connections=int(os.environ.get("ANTHROPIC_MAX_CONNECTIONS", "100")),
-        anthropic_max_keepalive_connections=int(
-            os.environ.get("ANTHROPIC_MAX_KEEPALIVE_CONNECTIONS", "20")
-        ),
+        anthropic_max_keepalive_connections=int(os.environ.get("ANTHROPIC_MAX_KEEPALIVE_CONNECTIONS", "20")),
         gemini_api_key=os.environ.get("GEMINI_API_KEY"),
         gemini_base_url=os.environ.get("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta"),
         gemini_max_connections=int(os.environ.get("GEMINI_MAX_CONNECTIONS", "100")),
@@ -436,9 +434,7 @@ def get_gateway_settings() -> GatewaySettings:
         rate_limit_key_ttl_seconds=int(os.environ.get("RATE_LIMIT_KEY_TTL_SECONDS", "7200")),
         budget_warn_fraction=float(os.environ.get("BUDGET_WARN_FRACTION", "0.8")),
         batch_queue_max_wait_seconds=float(os.environ.get("BATCH_QUEUE_MAX_WAIT_SECONDS", "2.0")),
-        batch_queue_poll_interval_seconds=float(
-            os.environ.get("BATCH_QUEUE_POLL_INTERVAL_SECONDS", "0.1")
-        ),
+        batch_queue_poll_interval_seconds=float(os.environ.get("BATCH_QUEUE_POLL_INTERVAL_SECONDS", "0.1")),
         batch_queue_max_length=int(os.environ.get("BATCH_QUEUE_MAX_LENGTH", "200")),
         pricing_path=os.environ.get("PRICING_PATH", str(_DEFAULT_PRICING_PATH)),
         tiers_path=os.environ.get("TIERS_CONFIG_PATH", str(_DEFAULT_TIERS_PATH)),
@@ -451,16 +447,10 @@ def get_gateway_settings() -> GatewaySettings:
         health_window_seconds=int(os.environ.get("HEALTH_WINDOW_SECONDS", "60")),
         health_degraded_error_rate=float(os.environ.get("HEALTH_DEGRADED_ERROR_RATE", "0.3")),
         health_down_error_rate=float(os.environ.get("HEALTH_DOWN_ERROR_RATE", "0.8")),
-        health_degraded_latency_p99_ms=float(
-            os.environ.get("HEALTH_DEGRADED_LATENCY_P99_MS", "5000.0")
-        ),
-        circuit_breaker_failure_threshold=int(
-            os.environ.get("CIRCUIT_BREAKER_FAILURE_THRESHOLD", "5")
-        ),
+        health_degraded_latency_p99_ms=float(os.environ.get("HEALTH_DEGRADED_LATENCY_P99_MS", "5000.0")),
+        circuit_breaker_failure_threshold=int(os.environ.get("CIRCUIT_BREAKER_FAILURE_THRESHOLD", "5")),
         circuit_breaker_window_size=int(os.environ.get("CIRCUIT_BREAKER_WINDOW_SIZE", "10")),
-        circuit_breaker_cooldown_seconds=float(
-            os.environ.get("CIRCUIT_BREAKER_COOLDOWN_SECONDS", "60.0")
-        ),
+        circuit_breaker_cooldown_seconds=float(os.environ.get("CIRCUIT_BREAKER_COOLDOWN_SECONDS", "60.0")),
         circuit_breaker_mode=os.environ.get("CIRCUIT_BREAKER_MODE", "fixed_count"),
         circuit_breaker_error_rate_window_seconds=float(
             os.environ.get("CIRCUIT_BREAKER_ERROR_RATE_WINDOW_SECONDS", "30.0")

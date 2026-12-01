@@ -37,14 +37,18 @@ def _gw(embedder):
     r = fakeredis.FakeAsyncRedis(decode_responses=True, version=(8, 0, 0))
     return CacheGateway(
         exact_cache=ExactMatchCache(r, ttl_seconds=3600),
-        semantic_cache=SemanticCache(r, ttl_seconds=3600, similarity_threshold=0.97, max_entries_per_scope=5000),
+        semantic_cache=SemanticCache(
+            r, ttl_seconds=3600, similarity_threshold=0.97, max_entries_per_scope=5000
+        ),
         embedding_provider=embedder,
         settings=GatewaySettings(cache_enabled=True),
     ), r
 
 
 def _team():
-    return TeamConfig(team_id="t", api_key_hash="x", allowed_models=["openai:gpt-5.4"], semantic_cache_enabled=True)
+    return TeamConfig(
+        team_id="t", api_key_hash="x", allowed_models=["openai:gpt-5.4"], semantic_cache_enabled=True
+    )
 
 
 def _req():
@@ -53,8 +57,13 @@ def _req():
 
 def _resp():
     return UnifiedChatResponse(
-        id="r", provider="fake", model_requested="openai:gpt-5.4", model_served="m",
-        choices=[UnifiedChoice(index=0, message=ChatMessage(role="assistant", content="a"), finish_reason="stop")],
+        id="r",
+        provider="fake",
+        model_requested="openai:gpt-5.4",
+        model_served="m",
+        choices=[
+            UnifiedChoice(index=0, message=ChatMessage(role="assistant", content="a"), finish_reason="stop")
+        ],
         usage=Usage(input_tokens=1, output_tokens=1),
     )
 
@@ -78,7 +87,9 @@ async def test_lookup_degrades_to_a_miss_when_redis_raises(monkeypatch):
 
 async def test_write_through_never_raises_when_the_embedder_fails():
     gw, _ = _gw(_ExplodingEmbedder())
-    await gw.write_through(request=_req(), team=_team(), response=_resp(), provider="fake", cost_usd=0.001)  # must not raise
+    await gw.write_through(
+        request=_req(), team=_team(), response=_resp(), provider="fake", cost_usd=0.001
+    )  # must not raise
 
 
 async def test_write_through_never_raises_when_redis_fails(monkeypatch):
@@ -88,12 +99,16 @@ async def test_write_through_never_raises_when_redis_fails(monkeypatch):
         raise ConnectionError("simulated redis outage")
 
     monkeypatch.setattr(gw._exact, "set", _boom)
-    await gw.write_through(request=_req(), team=_team(), response=_resp(), provider="fake", cost_usd=0.001)  # must not raise
+    await gw.write_through(
+        request=_req(), team=_team(), response=_resp(), provider="fake", cost_usd=0.001
+    )  # must not raise
 
 
 async def test_ineligible_requests_never_reach_the_failing_component_at_all():
     """The eligibility gate still runs first and outside the try -- an
     ineligible request must not even attempt the embedder."""
     gw, _ = _gw(_ExplodingEmbedder())
-    streaming = UnifiedChatRequest(model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="hi")], stream=True)
+    streaming = UnifiedChatRequest(
+        model="openai:gpt-5.4", messages=[ChatMessage(role="user", content="hi")], stream=True
+    )
     assert (await gw.lookup(request=streaming, team=_team())).layer == "ineligible"

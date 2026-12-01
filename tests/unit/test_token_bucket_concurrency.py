@@ -33,9 +33,7 @@ async def _fire_concurrent_requests(app, monkeypatch, *, count: int) -> list:
         # Tighten data-science's RPM cap to something small enough to
         # exhaust with 100 concurrent requests, while keeping TPM huge so
         # TPM is never the axis that denies a request in this test.
-        await app.state.team_store.update_team(
-            "data-science", {"rpm_cap": 10, "tpm_cap": 10_000_000}
-        )
+        await app.state.team_store.update_team("data-science", {"rpm_cap": 10, "tpm_cap": 10_000_000})
 
         body = {"model": "openai:gpt-5.4", "messages": [{"role": "user", "content": "hi"}]}
         headers = {"X-Gateway-API-Key": DATA_SCIENCE_KEY}
@@ -87,9 +85,7 @@ async def test_no_request_is_double_counted(app, monkeypatch):
     monkeypatch.setattr("app.api.v1_chat.resolve_model", lambda model_id: (fake, "served-model"))
 
     async with running_app_client(app) as client:
-        await app.state.team_store.update_team(
-            "data-science", {"rpm_cap": 5, "tpm_cap": 10_000_000}
-        )
+        await app.state.team_store.update_team("data-science", {"rpm_cap": 5, "tpm_cap": 10_000_000})
         body = {"model": "openai:gpt-5.4", "messages": [{"role": "user", "content": "hi"}]}
         headers = {"X-Gateway-API-Key": DATA_SCIENCE_KEY}
 

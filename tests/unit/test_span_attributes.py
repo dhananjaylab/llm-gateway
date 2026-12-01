@@ -147,9 +147,7 @@ def test_root_server_span_carries_the_http_route_and_status(traced_client, span_
     assert root.attributes["http.route"] == "/v1/chat/completions"
     # No ASGI-protocol-level noise (see tracing.py's exclude_spans).
     other_spans = [s for s in spans if s is not root]
-    assert not any(
-        s.name.startswith(("GET /", "POST /")) and "http" in s.name for s in other_spans
-    )
+    assert not any(s.name.startswith(("GET /", "POST /")) and "http" in s.name for s in other_spans)
 
 
 # -- Phase 7: gen_ai.usage.cost_usd on the CLIENT span -----------------------
@@ -160,9 +158,7 @@ def test_root_server_span_carries_the_http_route_and_status(traced_client, span_
 # `pricing_table` constructor param.
 
 
-def test_client_span_carries_cost_usd_when_a_pricing_entry_exists(
-    traced_client, span_exporter, monkeypatch
-):
+def test_client_span_carries_cost_usd_when_a_pricing_entry_exists(traced_client, span_exporter, monkeypatch):
     from app.core.pricing import ModelPricing
 
     fake = FakeAdapter(response_text="ok")
@@ -235,4 +231,3 @@ def test_fallback_router_without_a_pricing_table_omits_cost_usd_not_crashes():
         tiers_config=TiersConfig(tiers={}),
     )
     assert router._cost_usd_or_none("fake", "served-model", object()) is None
-

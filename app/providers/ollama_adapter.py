@@ -130,9 +130,7 @@ class OllamaAdapter(ProviderAdapter):
                     except json.JSONDecodeError:
                         args = {}
                     tool_calls_payload.append({"function": {"name": call.name, "arguments": args}})
-                messages.append(
-                    {"role": "assistant", "content": m.content, "tool_calls": tool_calls_payload}
-                )
+                messages.append({"role": "assistant", "content": m.content, "tool_calls": tool_calls_payload})
             elif m.role == "tool":
                 tool_message: dict = {"role": "tool", "content": m.content}
                 name = call_id_to_name.get(m.tool_call_id)
@@ -188,9 +186,7 @@ class OllamaAdapter(ProviderAdapter):
         try:
             resp = await self._client.post(url, json=payload, headers=self._headers())
         except httpx.TimeoutException as exc:
-            raise ProviderError(
-                "ollama request timed out", retryable=True, error_type="timeout"
-            ) from exc
+            raise ProviderError("ollama request timed out", retryable=True, error_type="timeout") from exc
         except httpx.TransportError as exc:
             raise ProviderError(
                 f"ollama transport error: {exc}", retryable=True, error_type="transport_error"
@@ -271,9 +267,7 @@ class OllamaAdapter(ProviderAdapter):
         saw_tool_calls = False
 
         try:
-            async with self._client.stream(
-                "POST", url, json=payload, headers=self._headers()
-            ) as resp:
+            async with self._client.stream("POST", url, json=payload, headers=self._headers()) as resp:
                 if resp.status_code >= 400:
                     body = await resp.aread()
                     _raise_for_status_bytes(resp.status_code, body)
@@ -324,9 +318,7 @@ class OllamaAdapter(ProviderAdapter):
                             delta=delta_text,
                         )
         except httpx.TimeoutException as exc:
-            raise ProviderError(
-                "ollama stream timed out", retryable=True, error_type="timeout"
-            ) from exc
+            raise ProviderError("ollama stream timed out", retryable=True, error_type="timeout") from exc
         except httpx.TransportError as exc:
             raise ProviderError(
                 f"ollama stream transport error: {exc}",

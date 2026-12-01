@@ -28,9 +28,7 @@ class RateLimitDecision:
 class RateLimiter:
     """Always allows. No Redis, no state, no per-team accounting — Phase 1 behavior."""
 
-    async def check(
-        self, *, team_id: str, estimated_tokens: int, priority: str
-    ) -> RateLimitDecision:
+    async def check(self, *, team_id: str, estimated_tokens: int, priority: str) -> RateLimitDecision:
         return RateLimitDecision(allowed=True)
 
     async def reconcile(self, *, team_id: str, reserved_tokens: int, actual_tokens: int) -> None:

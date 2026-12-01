@@ -34,7 +34,15 @@ async def test_miss_on_an_empty_scope(fake_redis_v8):
 
 async def test_set_then_get_with_the_identical_vector_is_a_hit_at_score_1(fake_redis_v8):
     cache = _cache(fake_redis_v8)
-    payload = {"answer": "42", "created_at": 1000.0, "max_tokens": 256, "temperature": None, "top_p": None, "stop": None, "response_format": None}
+    payload = {
+        "answer": "42",
+        "created_at": 1000.0,
+        "max_tokens": 256,
+        "temperature": None,
+        "top_p": None,
+        "stop": None,
+        "response_format": None,
+    }
     await cache.set(scope="s1", vector=[1.0, 0.0, 0.0, 0.0], payload=payload)
 
     hit = await cache.get(scope="s1", vector=[1.0, 0.0, 0.0, 0.0])
@@ -56,7 +64,9 @@ async def test_a_near_but_below_threshold_vector_is_a_miss(fake_redis_v8):
 
 async def test_two_scopes_never_see_each_others_vectors(fake_redis_v8):
     cache = _cache(fake_redis_v8)
-    await cache.set(scope="scope-a", vector=[1.0, 0.0, 0.0, 0.0], payload={"answer": "from-a", "created_at": 1.0})
+    await cache.set(
+        scope="scope-a", vector=[1.0, 0.0, 0.0, 0.0], payload={"answer": "from-a", "created_at": 1.0}
+    )
     assert await cache.get(scope="scope-b", vector=[1.0, 0.0, 0.0, 0.0]) is None
 
 

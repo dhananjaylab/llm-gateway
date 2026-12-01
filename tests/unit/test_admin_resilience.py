@@ -86,9 +86,7 @@ def test_get_circuits_reflects_a_tripped_circuit(client, admin_headers):
     asyncio.run(_trip())
 
     resp = client.get("/admin/circuits", headers=admin_headers)
-    entry = next(
-        d for d in resp.json() if d["provider"] == "anthropic" and d["model"] == "claude-sonnet-5"
-    )
+    entry = next(d for d in resp.json() if d["provider"] == "anthropic" and d["model"] == "claude-sonnet-5")
     assert entry["state"] == "open"
     assert entry["opened_at"] is not None
     assert entry["failures_in_window"] == 5

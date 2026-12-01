@@ -176,9 +176,7 @@ class AnthropicAdapter(ProviderAdapter):
         try:
             resp = await self._client.post(url, json=payload, headers=self._headers())
         except httpx.TimeoutException as exc:
-            raise ProviderError(
-                "anthropic request timed out", retryable=True, error_type="timeout"
-            ) from exc
+            raise ProviderError("anthropic request timed out", retryable=True, error_type="timeout") from exc
         except httpx.TransportError as exc:
             raise ProviderError(
                 f"anthropic transport error: {exc}", retryable=True, error_type="transport_error"
@@ -218,9 +216,7 @@ class AnthropicAdapter(ProviderAdapter):
         try:
             resp = await self._client.post(url, json=fallback_payload, headers=self._headers())
         except httpx.TimeoutException as exc:
-            raise ProviderError(
-                "anthropic request timed out", retryable=True, error_type="timeout"
-            ) from exc
+            raise ProviderError("anthropic request timed out", retryable=True, error_type="timeout") from exc
         except httpx.TransportError as exc:
             raise ProviderError(
                 f"anthropic transport error: {exc}", retryable=True, error_type="transport_error"
@@ -321,9 +317,7 @@ class AnthropicAdapter(ProviderAdapter):
         declared: set[int] = set()
 
         try:
-            async with self._client.stream(
-                "POST", url, json=payload, headers=self._headers()
-            ) as resp:
+            async with self._client.stream("POST", url, json=payload, headers=self._headers()) as resp:
                 if resp.status_code >= 400:
                     body = await resp.aread()
                     _raise_for_status_bytes(resp.status_code, body)
@@ -389,17 +383,13 @@ class AnthropicAdapter(ProviderAdapter):
                             model_served=served_model,
                             delta="",
                             finish_reason=_map_stop_reason(stop_reason),
-                            usage=Usage(
-                                input_tokens=input_tokens, output_tokens=output_tokens
-                            ),
+                            usage=Usage(input_tokens=input_tokens, output_tokens=output_tokens),
                         )
 
                     elif event_type == "message_stop":
                         break
         except httpx.TimeoutException as exc:
-            raise ProviderError(
-                "anthropic stream timed out", retryable=True, error_type="timeout"
-            ) from exc
+            raise ProviderError("anthropic stream timed out", retryable=True, error_type="timeout") from exc
         except httpx.TransportError as exc:
             raise ProviderError(
                 f"anthropic stream transport error: {exc}",
@@ -442,9 +432,7 @@ def _build_anthropic_messages(messages: list[ChatMessage]) -> list[dict]:
                     parsed_input = json.loads(call.arguments) if call.arguments else {}
                 except json.JSONDecodeError:
                     parsed_input = {}
-                content.append(
-                    {"type": "tool_use", "id": call.id, "name": call.name, "input": parsed_input}
-                )
+                content.append({"type": "tool_use", "id": call.id, "name": call.name, "input": parsed_input})
             out.append({"role": "assistant", "content": content})
             i += 1
             continue

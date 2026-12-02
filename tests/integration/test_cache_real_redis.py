@@ -165,9 +165,14 @@ async def test_real_meta_expiry_is_a_miss_and_self_heals(redis_client, cleanup, 
     """Vector sets have no per-member TTL, so liveness lives in the meta
     HASH. After the meta field HEXPIREs, VSIM still returns the vector --
     the cache must report a miss and VREM the dead element."""
-    cache = _semantic(redis_client, ttl_seconds=1)
+    cache = _semantic(redis_client)
     await cache.set(scope=scope, vector=[1.0, 0.0, 0.0, 0.0], payload=_payload())
     assert await cache.get(scope=scope, vector=[1.0, 0.0, 0.0, 0.0]) is not None
+
+    meta_key = f"cache:sem:{scope}:meta"
+    element_ids = await redis_client.hkeys(meta_key)
+    assert len(element_ids) == 1
+    await redis_client.hexpire(meta_key, 1, element_ids[0])
 
     await asyncio.sleep(2.2)
     assert await cache.get(scope=scope, vector=[1.0, 0.0, 0.0, 0.0]) is None

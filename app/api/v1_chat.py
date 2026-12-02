@@ -116,6 +116,7 @@ why `cache_gateway` is unconditionally constructed there.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -129,6 +130,7 @@ from app.core.config import OrgConfig, TeamConfig
 from app.core.policy import apply_policy
 from app.core.pricing import calculate_cost_usd
 from app.core.schema import UnifiedChatRequest, UnifiedChatResponse, Usage
+from app.lifecycle.drain import DRAIN_SCOPE_KEY
 from app.observability.metrics import record_token_usage_and_cost
 from app.observability.tracing import internal_span
 from app.providers.base import ProviderError
@@ -139,6 +141,10 @@ from app.ratelimit.output_tokenizer import count_partial_output_tokens
 from app.resilience.fallback import FallbackExhaustedError
 
 logger = logging.getLogger("gateway.v1_chat")
+
+# Strong references for billing tasks spawned when no DrainState is available
+# (asyncio only keeps weak references to running tasks).
+_UNTRACKED_BILLING_TASKS: set[asyncio.Future] = set()
 
 router = APIRouter()
 
@@ -834,6 +840,68 @@ async def _stream_response(
         else:
             yield f"event: error\ndata: {json.dumps(_provider_error_response(exc))}\n\n"
         return
+    except asyncio.CancelledError:
+        # Phase 10a: the stream task was cancelled -- by the drain deadline
+        # (app/lifecycle/drain.py) or by the server/Starlette tearing the
+        # response down on a client disconnect that arrived while the
+        # provider was between chunks. Before this branch a cancellation
+        # skipped BOTH the `except` above and the `else` below and went
+        # straight to `finally`, so content already delivered to the client
+        # was never billed and the TPM reservation was never reconciled
+        # (the `is_disconnected()` poll in the loop only fires when a chunk
+        # arrives).
+        #
+        # NO `await` here, on purpose. Starlette runs this generator inside
+        # an anyio cancel scope, which is level-triggered: once cancelled,
+        # EVERY await in the scope is re-cancelled, so billing cannot be
+        # awaited in place (asyncio.shield does not help -- the metrics
+        # lines after it would never run). Instead: record metrics
+        # synchronously, hand the same billing helper (same arguments as the
+        # other two branches) to a tracked background task, and re-raise the
+        # cancellation. DrainState.wait_background() lets shutdown finish it.
+        #
+        # A drain abort is server-caused and the client was told with an SSE
+        # error frame, so it is labelled "streaming_error" (counts against
+        # the availability SLO); a client disconnect keeps the "200" label
+        # the existing disconnect path already uses.
+        drain_abort = bool(getattr(http_request.scope.get(DRAIN_SCOPE_KEY), "aborted", False))
+        if metrics is not None:
+            duration_s = time.perf_counter() - start
+            status_label = "streaming_error" if drain_abort else "200"
+            metrics.requests_total.labels(
+                team_id=team.team_id,
+                provider=final_provider or "",
+                model=final_model_served or tier_or_model,
+                status=status_label,
+            ).inc()
+            metrics.request_duration_seconds.labels(
+                provider=final_provider or "",
+                model=final_model_served or tier_or_model,
+                status=status_label,
+            ).observe(duration_s)
+        billing = _reconcile_and_bill_partial(
+            team=team,
+            org=org,
+            reserved_tokens=reserved_tokens,
+            accumulated_text=accumulated_text,
+            final_usage=final_usage,
+            final_provider=final_provider,
+            final_model_served=final_model_served,
+            tier_or_model=tier_or_model,
+            request=request,
+            rate_limiter=rate_limiter,
+            budget_enforcer=budget_enforcer,
+            pricing_table=pricing_table,
+            metrics=metrics,
+        )
+        drain_state = getattr(http_request.app.state, "drain", None)
+        if drain_state is not None:
+            drain_state.spawn_background(billing)
+        else:  # an app.state assembled without create_app()
+            fallback_task = asyncio.ensure_future(billing)
+            _UNTRACKED_BILLING_TASKS.add(fallback_task)
+            fallback_task.add_done_callback(_UNTRACKED_BILLING_TASKS.discard)
+        raise
     else:
         await _reconcile_and_bill_partial(
             team=team,

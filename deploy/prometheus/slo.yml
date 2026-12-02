@@ -1,0 +1,153 @@
+# Availability SLO and multi-window multi-burn-rate alerts (Phase 10a,
+# docs/PHASE10_KICKOFF_SCOPING.md Sec 4, decision D2).
+#
+# SLO: 99.9% of requests succeed over a rolling 30 days (error budget = 0.1%,
+# about 43 minutes of full outage per 30 days).
+#
+# SLI, from the gen_ai_requests_total counter the gateway already exports:
+#   bad  = status 5xx, or status "streaming_error" (an SSE stream that failed
+#          or was cut by the gateway after a 200 was already sent)
+#   good = everything else. 4xx -- including 429 rate limits and 402 budget
+#          blocks -- is GOOD on purpose: it is the gateway doing its job
+#          (enforcing a team's limits), not failing. A client that hammers
+#          its own quota must not burn the platform's error budget.
+#
+# CHANGING THE TARGET: the budget appears as the literal 0.001 in every
+# burn-rate rule below (budget = 1 - SLO). Change all of them together;
+# tests/unit/test_slo_rules.py asserts they agree.
+#
+# BURN RATE = observed error ratio / error budget. A burn rate of 1 spends
+# exactly the whole budget over the 30 days; 14.4 spends 2% of it in one hour.
+# Each alert needs BOTH a long window (is it sustained?) and a short window
+# (is it still happening right now?), which is what stops a long-resolved
+# incident from paging for an hour afterwards. Pairs and factors are the
+# standard ones from the Google SRE Workbook:
+#
+#   severity  long / short   burn rate   budget spent when it fires
+#   page      1h  / 5m       14.4        2%
+#   page      6h  / 30m      6           5%
+#   ticket    1d  / 2h       3           10%
+#   ticket    3d  / 6h       1           10%
+#
+# No traffic is not an error: when there are no requests the ratio has no
+# value, the alert expressions are empty, and nothing fires. A total outage
+# where requests are arriving but all fail DOES fire. A total outage where
+# clients can no longer reach the gateway at all is covered by
+# GatewayInstanceDown in alerts.yml, not here.
+#
+# NOT YET RUN THROUGH `promtool check rules` -- the authoring sandbox could not
+# obtain promtool. tests/unit/test_slo_rules.py validates structure, metric
+# names, window/threshold agreement, and the burn-rate arithmetic in Python.
+# Run `promtool check rules deploy/prometheus/slo.yml` once before relying on it.
+
+groups:
+  - name: llm-gateway-slo-recording
+    interval: 30s
+    rules:
+      - record: gateway:slo_availability_error_ratio:rate5m
+        expr: >-
+          (sum(rate(gen_ai_requests_total{status=~"5..|streaming_error"}[5m])) or vector(0))
+          / sum(rate(gen_ai_requests_total[5m]))
+      - record: gateway:slo_availability_error_ratio:rate30m
+        expr: >-
+          (sum(rate(gen_ai_requests_total{status=~"5..|streaming_error"}[30m])) or vector(0))
+          / sum(rate(gen_ai_requests_total[30m]))
+      - record: gateway:slo_availability_error_ratio:rate1h
+        expr: >-
+          (sum(rate(gen_ai_requests_total{status=~"5..|streaming_error"}[1h])) or vector(0))
+          / sum(rate(gen_ai_requests_total[1h]))
+      - record: gateway:slo_availability_error_ratio:rate2h
+        expr: >-
+          (sum(rate(gen_ai_requests_total{status=~"5..|streaming_error"}[2h])) or vector(0))
+          / sum(rate(gen_ai_requests_total[2h]))
+      - record: gateway:slo_availability_error_ratio:rate6h
+        expr: >-
+          (sum(rate(gen_ai_requests_total{status=~"5..|streaming_error"}[6h])) or vector(0))
+          / sum(rate(gen_ai_requests_total[6h]))
+      - record: gateway:slo_availability_error_ratio:rate1d
+        expr: >-
+          (sum(rate(gen_ai_requests_total{status=~"5..|streaming_error"}[1d])) or vector(0))
+          / sum(rate(gen_ai_requests_total[1d]))
+      - record: gateway:slo_availability_error_ratio:rate3d
+        expr: >-
+          (sum(rate(gen_ai_requests_total{status=~"5..|streaming_error"}[3d])) or vector(0))
+          / sum(rate(gen_ai_requests_total[3d]))
+
+      - record: gateway:slo_availability_burn_rate:5m
+        expr: gateway:slo_availability_error_ratio:rate5m / 0.001
+      - record: gateway:slo_availability_burn_rate:30m
+        expr: gateway:slo_availability_error_ratio:rate30m / 0.001
+      - record: gateway:slo_availability_burn_rate:1h
+        expr: gateway:slo_availability_error_ratio:rate1h / 0.001
+      - record: gateway:slo_availability_burn_rate:2h
+        expr: gateway:slo_availability_error_ratio:rate2h / 0.001
+      - record: gateway:slo_availability_burn_rate:6h
+        expr: gateway:slo_availability_error_ratio:rate6h / 0.001
+      - record: gateway:slo_availability_burn_rate:1d
+        expr: gateway:slo_availability_error_ratio:rate1d / 0.001
+      - record: gateway:slo_availability_burn_rate:3d
+        expr: gateway:slo_availability_error_ratio:rate3d / 0.001
+
+  - name: llm-gateway-slo-alerts
+    rules:
+      - alert: AvailabilityErrorBudgetBurnFast
+        expr: >-
+          gateway:slo_availability_burn_rate:1h > 14.4
+          and
+          gateway:slo_availability_burn_rate:5m > 14.4
+        for: 2m
+        labels:
+          severity: critical
+          slo: availability
+        annotations:
+          summary: "Availability error budget burning at {{ $value | humanize }}x (fast burn)"
+          description: >-
+            At this rate the 30-day availability error budget (99.9%) is gone in about 2 days;
+            this alert fires after roughly 2% of it was spent in the last hour. Check the
+            Operations dashboard for the failing provider/model, then
+            GatewayInstanceDown / RedisUnreachable for an infrastructure cause.
+
+      - alert: AvailabilityErrorBudgetBurnMedium
+        expr: >-
+          gateway:slo_availability_burn_rate:6h > 6
+          and
+          gateway:slo_availability_burn_rate:30m > 6
+        for: 5m
+        labels:
+          severity: critical
+          slo: availability
+        annotations:
+          summary: "Availability error budget burning at {{ $value | humanize }}x (medium burn)"
+          description: >-
+            Sustained over 6 hours and still happening. About 5% of the 30-day budget is spent
+            when this fires; at this rate it is exhausted in about 5 days.
+
+      - alert: AvailabilityErrorBudgetBurnSlow
+        expr: >-
+          gateway:slo_availability_burn_rate:1d > 3
+          and
+          gateway:slo_availability_burn_rate:2h > 3
+        for: 15m
+        labels:
+          severity: warning
+          slo: availability
+        annotations:
+          summary: "Availability error budget burning at {{ $value | humanize }}x (slow burn)"
+          description: >-
+            A lower-grade but persistent error rate: about 10% of the 30-day budget spent over
+            the last day. Open a ticket; this does not need a page.
+
+      - alert: AvailabilityErrorBudgetBurnTrickle
+        expr: >-
+          gateway:slo_availability_burn_rate:3d > 1
+          and
+          gateway:slo_availability_burn_rate:6h > 1
+        for: 1h
+        labels:
+          severity: warning
+          slo: availability
+        annotations:
+          summary: "Availability error budget burning at {{ $value | humanize }}x (trickle)"
+          description: >-
+            The budget is being spent exactly as fast as it accrues or faster, over three days.
+            Nothing is on fire, but the SLO will be missed if this continues.

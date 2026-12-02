@@ -52,4 +52,20 @@ EXPOSE 8000
 HEALTHCHECK --interval=5s --timeout=3s --start-period=10s --retries=6 \
     CMD curl -f http://localhost:8000/readyz || exit 1
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Phase 10a graceful drain (docs/PHASE10_KICKOFF_SCOPING.md Sec 4, D3).
+# On SIGTERM the app flips /readyz to 503, refuses new requests, lets
+# in-flight ones finish for DRAIN_TIMEOUT_SECONDS, then ends any still-open
+# SSE stream with a clean error frame. uvicorn's own
+# --timeout-graceful-shutdown is only the hard backstop and MUST stay longer
+# than the drain timeout (tests/unit/test_dockerfile_lifecycle.py enforces
+# it); Kubernetes' terminationGracePeriodSeconds must in turn exceed
+# preStop + the uvicorn timeout (Phase 10c's chart derives it).
+# `exec` makes uvicorn PID 1's replacement so SIGTERM reaches it directly.
+# HEALTHCHECK intentionally stays on /readyz (not /livez): docker compose's
+# `depends_on: service_healthy` gating needs the Redis-aware signal. Phase
+# 10c's Kubernetes probes use /startupz, /readyz and /livez separately.
+ENV DRAIN_TIMEOUT_SECONDS=45 \
+    UVICORN_GRACEFUL_SHUTDOWN_SECONDS=50 \
+    UVICORN_KEEP_ALIVE_SECONDS=5
+STOPSIGNAL SIGTERM
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown ${UVICORN_GRACEFUL_SHUTDOWN_SECONDS} --timeout-keep-alive ${UVICORN_KEEP_ALIVE_SECONDS}"]

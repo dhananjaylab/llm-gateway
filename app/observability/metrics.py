@@ -113,6 +113,14 @@ class GatewayMetrics:
     cache_similarity: Histogram
     cache_entries: Gauge
     cache_savings_usd_total: Counter
+    # -- Phase 10a: process lifecycle (flagged additions; `gateway_` prefix,
+    # not `gen_ai_`, because these describe the gateway process itself, not
+    # an LLM interaction -- see docs/PHASE10_KICKOFF_SCOPING.md Sec 4) -----
+    in_flight_requests: Gauge
+    draining: Gauge
+    config_listener_connected: Gauge
+    config_listener_reconnects_total: Counter
+    redis_ping_ok: Gauge
 
 
 def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
@@ -210,6 +218,37 @@ def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
             "USD the cached entry originally cost, credited on every cache hit -- the direct "
             "number for the Business dashboard's savings-from-caching panel (Phase 9b).",
             ["team_id"],
+            registry=registry,
+        ),
+        in_flight_requests=Gauge(
+            "gateway_in_flight_requests",
+            "HTTP requests currently being handled by this instance, open SSE streams included; "
+            "health/metrics probes are excluded (Phase 10a).",
+            registry=registry,
+        ),
+        draining=Gauge(
+            "gateway_draining",
+            "1 while this instance is draining for shutdown, else 0 (Phase 10a).",
+            registry=registry,
+        ),
+        config_listener_connected=Gauge(
+            "gateway_config_listener_connected",
+            "1 while the pub/sub config-reload listener for a channel is subscribed, 0 while it is "
+            "down or reconnecting. A listener stuck at 0 means that instance may serve stale config "
+            "(Phase 10a).",
+            ["channel"],
+            registry=registry,
+        ),
+        config_listener_reconnects_total=Counter(
+            "gateway_config_listener_reconnects_total",
+            "Times a config-reload listener lost its subscription and had to reconnect (Phase 10a).",
+            ["channel"],
+            registry=registry,
+        ),
+        redis_ping_ok=Gauge(
+            "gateway_redis_ping_ok",
+            "1 if the last /readyz Redis ping succeeded, 0 if it failed. Updated by readiness "
+            "probes, so it only moves while something is probing (Phase 10a).",
             registry=registry,
         ),
     )

@@ -70,6 +70,8 @@ from app.core.pricing_store import PricingStore
 from app.core.redis_client import build_redis_client
 from app.core.team_store import TeamConfigStore
 from app.core.tiers_store import TiersConfigStore
+from app.lifecycle.drain import DrainState, LifecycleMiddleware, install_sigterm_drain
+from app.lifecycle.supervisor import ListenerStatus, supervise_pubsub
 from app.observability.metrics import build_metrics
 from app.observability.tracing import init_tracing
 from app.providers.registry import all_configured_provider_models, close_all_adapters, resolve_model
@@ -86,32 +88,63 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("gateway.main")
 
 
-async def _listen_for_store_changes(app: FastAPI, *, channel: str, invalidate) -> None:
+def _listener_status(app: FastAPI, channel: str) -> ListenerStatus:
+    registry = getattr(app.state, "listener_status", None)
+    if registry is None:
+        registry = {}
+        app.state.listener_status = registry
+    return registry.setdefault(channel, ListenerStatus(channel=channel))
+
+
+def _listener_tuning(backoff_base_seconds: float | None, backoff_max_seconds: float | None):
+    settings = get_gateway_settings()
+    return (
+        settings.listener_backoff_base_seconds if backoff_base_seconds is None else backoff_base_seconds,
+        settings.listener_backoff_max_seconds if backoff_max_seconds is None else backoff_max_seconds,
+    )
+
+
+async def _listen_for_store_changes(
+    app: FastAPI,
+    *,
+    channel: str,
+    invalidate,
+    backoff_base_seconds: float | None = None,
+    backoff_max_seconds: float | None = None,
+) -> None:
     """
     Generic background listener shared by the team-config channel (Phase
     2) and the org-config channel (Phase 8, docs/PHASE8_KICKOFF_SCOPING.md
     §6) — both TeamConfigStore and OrgConfigStore PUBLISH their own
     changed id as the message body on their own channel, so `invalidate`
     is just `store.invalidate` bound to whichever store owns `channel`.
+
+    Phase 10a: now supervised (app/lifecycle/supervisor.py). A dropped
+    connection no longer kills this task; it reconnects with backoff, and
+    on every RE-subscribe invalidates the WHOLE cache (`invalidate(None)`)
+    so an event missed while disconnected cannot leave stale entries.
     """
-    redis: Redis = app.state.redis
-    pubsub = redis.pubsub()
-    await pubsub.subscribe(channel)
-    try:
-        async for message in pubsub.listen():
-            if message.get("type") != "message":
-                continue
-            entity_id = message["data"]
-            invalidate(entity_id)
-            logger.debug("config-change event on %s: invalidated cache for %s", channel, entity_id)
-    except asyncio.CancelledError:
-        pass
-    finally:
-        await pubsub.unsubscribe(channel)
-        await pubsub.aclose()
+    base, cap = _listener_tuning(backoff_base_seconds, backoff_max_seconds)
+    await supervise_pubsub(
+        get_redis=lambda: app.state.redis,
+        channel=channel,
+        on_message=invalidate,
+        on_subscribed=lambda: invalidate(None),
+        status=_listener_status(app, channel),
+        metrics=getattr(app.state, "metrics", None),
+        backoff_base_seconds=base,
+        backoff_max_seconds=cap,
+    )
 
 
-async def _listen_for_full_refresh(app: FastAPI, *, channel: str, refresh_fn) -> None:
+async def _listen_for_full_refresh(
+    app: FastAPI,
+    *,
+    channel: str,
+    refresh_fn,
+    backoff_base_seconds: float | None = None,
+    backoff_max_seconds: float | None = None,
+) -> None:
     """
     Phase 9a counterpart to `_listen_for_store_changes` above, for stores
     that keep the WHOLE table resident in memory (`TiersConfigStore`,
@@ -125,24 +158,26 @@ async def _listen_for_full_refresh(app: FastAPI, *, channel: str, refresh_fn) ->
     `_listen_for_store_changes` itself: that helper's `invalidate` callback
     is called synchronously, without `await` (TeamConfigStore.invalidate /
     OrgConfigStore.invalidate are plain sync methods) — `refresh_fn` here
-    has to be awaited (it reads Redis to rebuild the in-memory table), and
-    changing the existing helper's contract would touch two already-tested,
-    already-locked-down call sites for no benefit to them.
+    has to be awaited (it reads Redis to rebuild the in-memory table).
+
+    Phase 10a: supervised, and `refresh_fn` ALSO runs on every
+    RE-subscribe (not the first -- startup just refreshed). These stores
+    have no TTL, so before this a missed event (listener down during a
+    Redis blip) meant stale tiers/pricing until the
+    next restart. `refresh_fn` mutates its table in place (RCU contract
+    preserved — this helper only ever calls it).
     """
-    redis: Redis = app.state.redis
-    pubsub = redis.pubsub()
-    await pubsub.subscribe(channel)
-    try:
-        async for message in pubsub.listen():
-            if message.get("type") != "message":
-                continue
-            await refresh_fn()
-            logger.debug("config-change event on %s: refreshed full table", channel)
-    except asyncio.CancelledError:
-        pass
-    finally:
-        await pubsub.unsubscribe(channel)
-        await pubsub.aclose()
+    base, cap = _listener_tuning(backoff_base_seconds, backoff_max_seconds)
+    await supervise_pubsub(
+        get_redis=lambda: app.state.redis,
+        channel=channel,
+        on_message=lambda _data: refresh_fn(),
+        on_subscribed=refresh_fn,
+        status=_listener_status(app, channel),
+        metrics=getattr(app.state, "metrics", None),
+        backoff_base_seconds=base,
+        backoff_max_seconds=cap,
+    )
 
 
 def _build_lifespan(redis_client_override: Redis | None):
@@ -169,6 +204,10 @@ def _build_lifespan(redis_client_override: Redis | None):
         # app.state.tracer/.tracer_provider are already populated by the
         # time this function runs.
         app.state.metrics = build_metrics() if settings.metrics_enabled else None
+        # Phase 10a: the drain state is created in create_app() (the
+        # middleware needs it before the lifespan runs); metrics only exist
+        # here, so bind them now.
+        app.state.drain.bind_metrics(app.state.metrics)
 
         app.state.rate_limiter = RateLimiter(
             redis_client,
@@ -370,9 +409,24 @@ def _build_lifespan(redis_client_override: Redis | None):
         else:
             logger.info("CACHE_ENABLED=false — the cache sweeper background task is not started")
 
+        # Phase 10a: startup is complete -- /startupz and /readyz may now
+        # report success. SIGTERM begins a drain (see app/lifecycle/drain.py);
+        # the previous handler (uvicorn's) is chained, never replaced.
+        restore_sigterm = install_sigterm_drain(
+            app.state.drain,
+            loop=asyncio.get_running_loop(),
+            timeout_seconds=settings.drain_timeout_seconds,
+        )
+        app.state.startup_complete = True
+
         try:
             yield
         finally:
+            app.state.startup_complete = False
+            restore_sigterm()
+            # Phase 10a: let billing handed off by aborted streams finish
+            # before Redis is closed underneath it.
+            await app.state.drain.wait_background(timeout=settings.drain_background_timeout_seconds)
             listener_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await listener_task
@@ -425,6 +479,10 @@ def create_app(*, redis_client: Redis | None = None, span_exporter_override=None
         ),
         lifespan=_build_lifespan(redis_client),
     )
+    # Phase 10a: lifecycle state exists BEFORE the lifespan runs because the
+    # middleware below needs it from the very first request.
+    app.state.drain = DrainState()
+    app.state.startup_complete = False
 
     # Tracing is wired HERE, before the app is ever invoked via ASGI --
     # including before its own lifespan "startup" scope, which is itself
@@ -448,20 +506,52 @@ def create_app(*, redis_client: Redis | None = None, span_exporter_override=None
 
     app.include_router(v1_chat_router)
     app.include_router(admin_router)
+    # Outermost user middleware (added last): counts in-flight requests and
+    # enforces drain. Tracing was wired above, before any ASGI call.
+    app.add_middleware(LifecycleMiddleware, drain=app.state.drain)
+
+    @app.get("/livez")
+    async def livez():
+        """Liveness: the process is up and its event loop answers. Stays 200
+        while draining (a draining pod is alive, just not accepting work) so
+        an orchestrator never restarts it mid-drain. Deliberately does NOT
+        touch Redis: a Redis outage must not get every pod restarted."""
+        return {"status": "alive"}
 
     @app.get("/healthz")
     async def healthz():
+        # Kept as an alias of /livez for compatibility (the integration
+        # suite and verify_stack_healthy.sh's mock-providers use it).
         return {"status": "ok"}
+
+    @app.get("/startupz")
+    async def startupz():
+        """Startup gate: 200 only once the lifespan finished seeding stores,
+        wiring components and starting listeners."""
+        if not app.state.startup_complete:
+            return JSONResponse(status_code=503, content={"status": "starting"})
+        return {"status": "started"}
 
     @app.get("/readyz")
     async def readyz():
+        """Readiness: should this instance receive traffic right now?
+        Order matters: not started -> draining -> Redis."""
+        if not app.state.startup_complete:
+            return JSONResponse(status_code=503, content={"status": "not_ready", "reason": "starting"})
+        if app.state.drain.draining:
+            return JSONResponse(status_code=503, content={"status": "not_ready", "reason": "draining"})
+        metrics = getattr(app.state, "metrics", None)
         try:
             await app.state.redis.ping()
         except Exception as exc:
             logger.warning("readyz: redis ping failed", exc_info=exc)
+            if metrics is not None:
+                metrics.redis_ping_ok.set(0)
             return JSONResponse(
                 status_code=503, content={"status": "not_ready", "reason": "redis_unreachable"}
             )
+        if metrics is not None:
+            metrics.redis_ping_ok.set(1)
         return {"status": "ready"}
 
     @app.get("/metrics")

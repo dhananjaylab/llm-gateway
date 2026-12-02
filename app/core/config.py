@@ -419,6 +419,20 @@ class GatewaySettings(BaseModel):
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dimension: int = 384
 
+    # -- Phase 10a: lifecycle / graceful drain -------------------------------
+    # See docs/PHASE10_KICKOFF_SCOPING.md Sec 4 and decision D3. The
+    # invariant that matters: uvicorn's `--timeout-graceful-shutdown` must be
+    # LONGER than `drain_timeout_seconds`, so the clean SSE abort at the drain
+    # deadline always beats uvicorn's own hard cancel (the Dockerfile derives
+    # it as drain + 5 s), and Kubernetes' terminationGracePeriodSeconds must
+    # be longer still (preStop + uvicorn timeout + margin; Phase 10c's chart).
+    drain_timeout_seconds: float = 45.0
+    # How long shutdown waits for billing handed off by aborted streams.
+    drain_background_timeout_seconds: float = 5.0
+    # Config-reload listener reconnect backoff (app/lifecycle/supervisor.py).
+    listener_backoff_base_seconds: float = 0.5
+    listener_backoff_max_seconds: float = 30.0
+
 
 @lru_cache(maxsize=1)
 def get_gateway_settings() -> GatewaySettings:
@@ -481,6 +495,10 @@ def get_gateway_settings() -> GatewaySettings:
         embedding_provider=os.environ.get("EMBEDDING_PROVIDER", "fastembed"),
         embedding_model=os.environ.get("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"),
         embedding_dimension=int(os.environ.get("EMBEDDING_DIMENSION", "384")),
+        drain_timeout_seconds=float(os.environ.get("DRAIN_TIMEOUT_SECONDS", "45")),
+        drain_background_timeout_seconds=float(os.environ.get("DRAIN_BACKGROUND_TIMEOUT_SECONDS", "5")),
+        listener_backoff_base_seconds=float(os.environ.get("LISTENER_BACKOFF_BASE_SECONDS", "0.5")),
+        listener_backoff_max_seconds=float(os.environ.get("LISTENER_BACKOFF_MAX_SECONDS", "30")),
     )
 
 

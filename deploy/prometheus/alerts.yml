@@ -181,3 +181,56 @@ groups:
             checking first -- a similarity-threshold or isolation-scope
             regression; see docs/PHASE9B_KICKOFF_SCOPING.md Sec 9's
             cache-poisoning mitigations).
+
+  # Phase 10a: process-level and dependency alerts (docs/PHASE10_KICKOFF_SCOPING.md
+  # Sec 4). The availability burn-rate alerts live in slo.yml.
+  - name: llm-gateway-lifecycle
+    rules:
+      - alert: GatewayInstanceDown
+        expr: up{job="llm-gateway"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Gateway instance {{ $labels.instance }} is not being scraped"
+          description: >-
+            Prometheus cannot scrape {{ $labels.instance }}'s /metrics for the last minute: the
+            process is down, unreachable, or wedged. This is also the alert that covers a total
+            outage with NO traffic, which the error-budget burn alerts cannot see.
+
+      - alert: RedisUnreachable
+        expr: gateway_redis_ping_ok == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Gateway {{ $labels.instance }} cannot reach Redis"
+          description: >-
+            The last readiness probe's Redis ping failed on {{ $labels.instance }} for over a
+            minute. Rate limiting is failing open to per-process local buckets and budget
+            enforcement may be degraded. (Updated by /readyz probes, so it only moves while
+            something is probing.)
+
+      - alert: ConfigListenerDisconnected
+        expr: gateway_config_listener_connected == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Config listener {{ $labels.channel }} is down on {{ $labels.instance }}"
+          description: >-
+            The pub/sub listener for {{ $labels.channel }} has been disconnected for over two
+            minutes and is retrying with backoff. Until it reconnects, this instance may serve
+            stale team/org/tier/pricing config (it fully re-syncs on reconnect).
+
+      - alert: GatewayDrainingTooLong
+        expr: gateway_draining == 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Gateway {{ $labels.instance }} has been draining for over 10 minutes"
+          description: >-
+            A drain is bounded by DRAIN_TIMEOUT_SECONDS (45s by default) and the pod should
+            then exit. A pod still draining after ten minutes is a stuck rollout or a
+            termination grace period that is too long.

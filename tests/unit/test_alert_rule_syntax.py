@@ -32,7 +32,10 @@ from app.observability.metrics import build_metrics
 _ALERTS_PATH = Path(__file__).resolve().parents[2] / "deploy" / "prometheus" / "alerts.yml"
 _ALERTMANAGER_PATH = Path(__file__).resolve().parents[2] / "deploy" / "alertmanager" / "alertmanager.yml"
 
-_METRIC_NAME_RE = re.compile(r"\bgen_ai_[a-z_]+\b")
+# Phase 10a added `gateway_*` process-lifecycle metrics (in-flight, draining,
+# config listeners, Redis ping) alongside the `gen_ai_*` request metrics, so
+# the desync guard below must cover both prefixes.
+_METRIC_NAME_RE = re.compile(r"\b(?:gen_ai|gateway)_[a-z_]+\b")
 
 
 @pytest.fixture(scope="module")

@@ -132,7 +132,7 @@ def init_tracing(
         # container orchestration and Prometheus itself -- tracing them
         # would flood every trace backend with high-frequency, zero-value
         # spans. Excluded the same way any production deployment would.
-        excluded_urls="healthz,readyz,metrics",
+        excluded_urls="healthz,livez,readyz,startupz,metrics",
         # Default FastAPIInstrumentor behavior also emits an ASGI-internal
         # INTERNAL span per "http send"/"http receive" event -- noise this
         # gateway's traces don't need (Document 05's own worked example

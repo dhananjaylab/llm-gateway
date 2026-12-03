@@ -121,6 +121,8 @@ class GatewayMetrics:
     config_listener_connected: Gauge
     config_listener_reconnects_total: Counter
     redis_ping_ok: Gauge
+    redis_failovers_total: Counter
+    config_stale_served_total: Counter
 
 
 def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
@@ -249,6 +251,20 @@ def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
             "gateway_redis_ping_ok",
             "1 if the last /readyz Redis ping succeeded, 0 if it failed. Updated by readiness "
             "probes, so it only moves while something is probing (Phase 10a).",
+            registry=registry,
+        ),
+        redis_failovers_total=Counter(
+            "gen_ai_redis_failovers_total",
+            "Redis master changes observed via Sentinel (a failover or manual switchover). "
+            "Only moves in REDIS_MODE=sentinel (Phase 10b).",
+            registry=registry,
+        ),
+        config_stale_served_total=Counter(
+            "gen_ai_config_stale_served_total",
+            "Reads served from a store's stale-if-error copy because Redis was unreachable "
+            "(Phase 10b). store=auth: an API key's team; store=org: an org's config. "
+            "Non-zero means a Redis outage is in progress.",
+            ["store"],
             registry=registry,
         ),
     )

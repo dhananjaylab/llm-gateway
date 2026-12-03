@@ -234,3 +234,32 @@ groups:
             A drain is bounded by DRAIN_TIMEOUT_SECONDS (45s by default) and the pod should
             then exit. A pod still draining after ten minutes is a stuck rollout or a
             termination grace period that is too long.
+
+  # Phase 10b: Redis HA signals.
+  - name: llm-gateway-redis-ha
+    rules:
+      - alert: RedisMasterChanged
+        expr: increase(gen_ai_redis_failovers_total[10m]) > 0
+        for: 0m # a failover is an event, not a condition: fire immediately
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis master changed on {{ $labels.instance }} (failover or switchover)"
+          description: >-
+            Sentinel promoted a different Redis master within the last 10 minutes. Expect a few
+            seconds of 503s from the budget ledger (it fails closed by design) and a short loss
+            of rate-limit/breaker state (Sentinel replication is asynchronous). Check the old
+            master and that it rejoined as a replica. Only counted in REDIS_MODE=sentinel.
+
+      - alert: ConfigServedStaleDuringRedisOutage
+        expr: rate(gen_ai_config_stale_served_total[2m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} is serving {{ $labels.store }} config from its stale-if-error copy"
+          description: >-
+            Redis has been unreachable for over two minutes and requests are being authenticated
+            from the last successful lookup (bounded by CONFIG_STALE_IF_ERROR_SECONDS, default
+            300). A revoked key could still work until the window ends. Restore Redis; this
+            alert accompanies RedisUnreachable.

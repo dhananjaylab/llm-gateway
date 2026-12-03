@@ -67,10 +67,11 @@ from app.core.config import get_gateway_settings, load_orgs_config, load_teams_c
 from app.core.org_store import OrgConfigStore
 from app.core.pricing import load_pricing
 from app.core.pricing_store import PricingStore
-from app.core.redis_client import build_redis_client
+from app.core.redis_client import build_redis_connection
 from app.core.team_store import TeamConfigStore
 from app.core.tiers_store import TiersConfigStore
 from app.lifecycle.drain import DrainState, LifecycleMiddleware, install_sigterm_drain
+from app.lifecycle.redis_topology import TopologyStatus, watch_master
 from app.lifecycle.supervisor import ListenerStatus, supervise_pubsub
 from app.observability.metrics import build_metrics
 from app.observability.tracing import init_tracing
@@ -184,17 +185,18 @@ def _build_lifespan(redis_client_override: Redis | None):
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         settings = get_gateway_settings()
-        owns_redis = redis_client_override is None
-        redis_client = redis_client_override or build_redis_client(
-            settings.redis_url,
-            socket_timeout=settings.redis_socket_timeout_seconds,
-            socket_connect_timeout=settings.redis_socket_connect_timeout_seconds,
-            max_connections=settings.redis_max_connections,
-        )
+        # Phase 10b: one factory for standalone and Sentinel. A test-supplied
+        # client (redis_client_override) is used as-is and never owned.
+        redis_connection = None if redis_client_override is not None else build_redis_connection(settings)
+        redis_client = redis_client_override if redis_connection is None else redis_connection.client
 
         app.state.redis = redis_client
-        app.state.team_store = TeamConfigStore(redis_client)
-        app.state.org_store = OrgConfigStore(redis_client)
+        app.state.team_store = TeamConfigStore(
+            redis_client, stale_if_error_seconds=settings.config_stale_if_error_seconds
+        )
+        app.state.org_store = OrgConfigStore(
+            redis_client, stale_if_error_seconds=settings.config_stale_if_error_seconds
+        )
 
         # -- Phase 4: metrics --------------------------------------------------
         # Built early -- BudgetEnforcer, CircuitBreaker, and FallbackRouter
@@ -208,6 +210,8 @@ def _build_lifespan(redis_client_override: Redis | None):
         # middleware needs it before the lifespan runs); metrics only exist
         # here, so bind them now.
         app.state.drain.bind_metrics(app.state.metrics)
+        app.state.team_store.bind_metrics(app.state.metrics)
+        app.state.org_store.bind_metrics(app.state.metrics)
 
         app.state.rate_limiter = RateLimiter(
             redis_client,
@@ -409,6 +413,26 @@ def _build_lifespan(redis_client_override: Redis | None):
         else:
             logger.info("CACHE_ENABLED=false — the cache sweeper background task is not started")
 
+        # Phase 10b: in sentinel mode, watch for master changes (failovers)
+        # so operators get a counter + log line. The client itself follows
+        # the new master with no help from this task.
+        app.state.redis_topology = TopologyStatus()
+        redis_topology_task: asyncio.Task | None = None
+        if redis_connection is not None and redis_connection.mode == "sentinel":
+            redis_topology_task = asyncio.create_task(
+                watch_master(
+                    discover=redis_connection.discover_master,
+                    interval_seconds=settings.redis_topology_poll_seconds,
+                    status=app.state.redis_topology,
+                    metrics=app.state.metrics,
+                )
+            )
+            logger.info(
+                "REDIS_MODE=sentinel: following master %r via %d sentinel(s)",
+                settings.redis_sentinel_master_name,
+                len(settings.redis_sentinels.split(",")),
+            )
+
         # Phase 10a: startup is complete -- /startupz and /readyz may now
         # report success. SIGTERM begins a drain (see app/lifecycle/drain.py);
         # the previous handler (uvicorn's) is chained, never replaced.
@@ -459,8 +483,12 @@ def _build_lifespan(redis_client_override: Redis | None):
             # docs/PHASE7_IMPLEMENTATION_GUIDE.md). A no-op if no chat
             # request was ever routed this process lifetime.
             await close_all_adapters()
-            if owns_redis:
-                await redis_client.aclose()
+            if redis_topology_task is not None:
+                redis_topology_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await redis_topology_task
+            if redis_connection is not None:
+                await redis_connection.aclose()
 
     return lifespan
 

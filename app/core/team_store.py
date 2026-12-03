@@ -57,11 +57,29 @@ import json
 import logging
 import time
 
+from redis import exceptions as redis_exceptions
 from redis.asyncio import Redis
 
 from app.core.config import GatewayConfig, TeamConfig, TeamPolicy
 
 logger = logging.getLogger("gateway.team_store")
+
+# Errors that mean "Redis is not answering right now" (a failover, a restart,
+# a network blip) as opposed to a bug. `MasterNotFoundError` (Sentinel mid-
+# failover) subclasses ConnectionError. A READONLY reply (talking to a
+# demoted master in standalone mode) is the same situation.
+REDIS_UNAVAILABLE_ERRORS = (
+    redis_exceptions.ConnectionError,
+    redis_exceptions.TimeoutError,
+    redis_exceptions.ReadOnlyError,
+    TimeoutError,
+)
+
+
+class AuthBackendUnavailable(Exception):
+    """Redis is unreachable and there is no usable stale answer for this key.
+    app/core/auth.py turns it into a clean 503 + Retry-After."""
+
 
 _TEAM_IDS_KEY = "team_config:__index__"
 _CONFIG_CHANGE_CHANNEL = "gateway:config:changed"
@@ -79,9 +97,23 @@ class TeamConfigStore:
     CACHE_TTL_SECONDS = 2.0
     CONFIG_CHANGE_CHANNEL = _CONFIG_CHANGE_CHANNEL
 
-    def __init__(self, redis: Redis) -> None:
+    def __init__(self, redis: Redis, *, stale_if_error_seconds: float = 0.0) -> None:
         self._redis = redis
         self._cache: dict[str, tuple[float, TeamConfig]] = {}
+        # Phase 10b stale-if-error (see team_by_api_key_hash). Deliberately
+        # separate from `_cache`: invalidate() must not erase the only copy
+        # we could still serve while Redis is down. Bounded by the number of
+        # real keys/teams -- unknown keys are never stored.
+        self._stale_window = stale_if_error_seconds
+        self._stale_keys: dict[str, tuple[float, str]] = {}  # key hash -> (last verified, team_id)
+        self._stale_teams: dict[str, TeamConfig] = {}
+        self._stale_counter = None
+        self._last_stale_log = float("-inf")
+
+    def bind_metrics(self, metrics) -> None:
+        self._stale_counter = (
+            None if metrics is None else metrics.config_stale_served_total.labels(store="auth")
+        )
 
     # -- seeding ---------------------------------------------------------
 
@@ -156,17 +188,54 @@ class TeamConfigStore:
         raw = await self._redis.hgetall(_team_key(team_id))
         if not raw:
             self._cache.pop(team_id, None)
+            self._stale_teams.pop(team_id, None)
             return None
 
         team = self._deserialize(raw)
         self._cache[team_id] = (time.monotonic(), team)
+        self._stale_teams[team_id] = team
         return team
 
     async def team_by_api_key_hash(self, api_key_hash: str) -> TeamConfig | None:
-        team_id = await self._redis.get(_key_index_key(api_key_hash))
-        if not team_id:
-            return None
-        return await self.get_team(team_id)
+        """Resolve a key hash to its team.
+
+        Stale-if-error (Phase 10b, decision recorded in the 10b guide): while
+        Redis answers, this is exactly as before -- a revoked or unknown key
+        is rejected immediately and the remembered copy is dropped. Only when
+        Redis is UNREACHABLE do we serve the team last verified for this very
+        key, and only within `stale_if_error_seconds` of that verification;
+        otherwise AuthBackendUnavailable (-> 503). So a revoked key can
+        outlive its revocation only during a Redis outage, and only for the
+        bounded window.
+        """
+        try:
+            team_id = await self._redis.get(_key_index_key(api_key_hash))
+            if not team_id:
+                self._stale_keys.pop(api_key_hash, None)
+                return None
+            self._stale_keys[api_key_hash] = (time.monotonic(), team_id)
+            return await self.get_team(team_id)
+        except REDIS_UNAVAILABLE_ERRORS as exc:
+            return self._serve_stale(api_key_hash, exc)
+
+    def _serve_stale(self, api_key_hash: str, exc: BaseException) -> TeamConfig:
+        entry = self._stale_keys.get(api_key_hash)
+        if self._stale_window > 0 and entry is not None:
+            verified_at, team_id = entry
+            team = self._stale_teams.get(team_id)
+            if team is not None and time.monotonic() - verified_at <= self._stale_window:
+                if self._stale_counter is not None:
+                    self._stale_counter.inc()
+                now = time.monotonic()
+                if now - self._last_stale_log >= 30.0:  # once per outage burst, not per request
+                    self._last_stale_log = now
+                    logger.warning(
+                        "Redis unavailable (%s): serving team %r from stale auth cache",
+                        type(exc).__name__,
+                        team_id,
+                    )
+                return team
+        raise AuthBackendUnavailable("Redis is unavailable and no recent verification exists") from exc
 
     async def all_team_ids(self) -> list[str]:
         members = await self._redis.smembers(_TEAM_IDS_KEY)

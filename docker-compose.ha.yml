@@ -1,0 +1,126 @@
+# Phase 10b: a real Redis Sentinel topology -- 1 master + 2 replicas + 3
+# Sentinels (quorum 2) -- for developing and chaos-testing REDIS_MODE=sentinel.
+# Standalone file, NOT merged with docker-compose.yml: it is only the data
+# tier, so it comes up in seconds and runs next to (or instead of) the main stack.
+#
+#   docker compose -f docker-compose.ha.yml up -d --wait
+#   export REDIS_MODE=sentinel
+#   export REDIS_SENTINELS=172.28.0.21:26379,172.28.0.22:26379,172.28.0.23:26379
+#   export REDIS_SENTINEL_MASTER_NAME=mymaster
+#
+# Chaos test (kills the master under load; what the `redis-sentinel-chaos`
+# CI job runs):
+#
+#   export CHAOS_KILL_CMD="docker compose -f docker-compose.ha.yml kill redis-1"
+#   export CHAOS_RESTORE_CMD="docker compose -f docker-compose.ha.yml start redis-1"
+#   pytest tests/integration/test_redis_failover_chaos.py -v -s
+#
+# LINUX HOSTS ONLY for running the gateway/tests on the host: the nodes have
+# fixed addresses on the 172.28.0.0/24 bridge, which Sentinel hands to
+# clients as the master address, and only Linux routes host traffic to
+# container IPs. On Docker Desktop (macOS/Windows) run the gateway or the
+# tests inside this network instead.
+#
+# TUNED FOR FAST FAILOVER IN TESTS (down-after 2s). Production values:
+# docs/PHASE10B_IMPLEMENTATION_GUIDE.md. No persistence here on purpose
+# (throwaway data); production nodes need `appendonly yes`.
+name: llm-gateway-ha
+
+x-redis-node: &redis-node
+  image: redis:8-alpine
+  restart: "no"
+  healthcheck:
+    test: ["CMD", "redis-cli", "ping"]
+    interval: 2s
+    timeout: 2s
+    retries: 15
+
+x-sentinel: &sentinel
+  image: redis:8-alpine
+  restart: "no"
+  # Sentinel REWRITES its own config file, so each one needs a private writable copy.
+  entrypoint:
+    - sh
+    - -c
+    - |
+      cat > /tmp/sentinel.conf <<EOF
+      port 26379
+      sentinel monitor mymaster 172.28.0.11 6379 2
+      sentinel down-after-milliseconds mymaster 2000
+      sentinel failover-timeout mymaster 6000
+      sentinel parallel-syncs mymaster 1
+      EOF
+      exec redis-server /tmp/sentinel.conf --sentinel
+  healthcheck:
+    test: ["CMD", "redis-cli", "-p", "26379", "ping"]
+    interval: 2s
+    timeout: 2s
+    retries: 15
+
+services:
+  redis-1:
+    <<: *redis-node
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks:
+      ha:
+        ipv4_address: 172.28.0.11
+
+  redis-2:
+    <<: *redis-node
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--replicaof", "172.28.0.11", "6379"]
+    depends_on:
+      redis-1:
+        condition: service_healthy
+    networks:
+      ha:
+        ipv4_address: 172.28.0.12
+
+  redis-3:
+    <<: *redis-node
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--replicaof", "172.28.0.11", "6379"]
+    depends_on:
+      redis-1:
+        condition: service_healthy
+    networks:
+      ha:
+        ipv4_address: 172.28.0.13
+
+  sentinel-1:
+    <<: *sentinel
+    depends_on:
+      redis-2:
+        condition: service_healthy
+      redis-3:
+        condition: service_healthy
+    networks:
+      ha:
+        ipv4_address: 172.28.0.21
+
+  sentinel-2:
+    <<: *sentinel
+    depends_on:
+      redis-2:
+        condition: service_healthy
+      redis-3:
+        condition: service_healthy
+    networks:
+      ha:
+        ipv4_address: 172.28.0.22
+
+  sentinel-3:
+    <<: *sentinel
+    depends_on:
+      redis-2:
+        condition: service_healthy
+      redis-3:
+        condition: service_healthy
+    networks:
+      ha:
+        ipv4_address: 172.28.0.23
+
+networks:
+  ha:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24

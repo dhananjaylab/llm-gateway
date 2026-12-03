@@ -51,10 +51,11 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 _DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "teams.yaml"
 _DEFAULT_PRICING_PATH = Path(__file__).resolve().parents[2] / "config" / "pricing.yaml"
@@ -285,7 +286,34 @@ class GatewaySettings(BaseModel):
     redis_socket_timeout_seconds: float = 5.0
     redis_socket_connect_timeout_seconds: float = 5.0
     redis_max_connections: int = 50
+    # Phase 10b: Redis HA. "standalone" (default) is byte-for-byte the pre-10b
+    # behaviour: one server at `redis_url`. "sentinel" asks the Sentinel set
+    # for the current master and follows failovers; `redis_url` is then
+    # ignored. `redis_sentinels` is "host:port,host:port,..." (3+ for quorum).
+    redis_mode: Literal["standalone", "sentinel"] = "standalone"
+    redis_sentinels: str = ""
+    redis_sentinel_master_name: str = "mymaster"
+    redis_sentinel_password: str | None = None  # auth to the Sentinels themselves
+    redis_password: str | None = None  # auth to the data nodes (sentinel mode only)
+    redis_db: int = 0  # sentinel mode only; standalone takes it from the URL
+    # None = keep redis-py's own default retry policy (what standalone has
+    # always used). Set a small integer to bound how long a command keeps
+    # retrying against a dead master before the caller's fail-open path runs.
+    redis_retry_attempts: int | None = None
+    redis_topology_poll_seconds: float = 2.0
+    # How long a store may reuse its last successful read (an API key's team,
+    # an org's config) when Redis is UNREACHABLE -- never while it answers.
+    # 0 disables: Redis errors -> clean 503. Phase 10b.
+    config_stale_if_error_seconds: float = 300.0
     gateway_admin_key: str | None = None
+
+    @model_validator(mode="after")
+    def _sentinel_mode_needs_sentinels(self) -> GatewaySettings:
+        # Fail at startup, not on the first request: a sentinel-mode gateway
+        # with no sentinels can never find a master.
+        if self.redis_mode == "sentinel" and not self.redis_sentinels.strip():
+            raise ValueError("REDIS_MODE=sentinel requires REDIS_SENTINELS (host:port,host:port,...)")
+        return self
 
     rate_limit_fail_open: bool = True
     rate_limit_key_ttl_seconds: int = 7200
@@ -443,6 +471,17 @@ def get_gateway_settings() -> GatewaySettings:
             os.environ.get("REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS", "5.0")
         ),
         redis_max_connections=int(os.environ.get("REDIS_MAX_CONNECTIONS", "50")),
+        redis_mode=os.environ.get("REDIS_MODE", "standalone").strip().lower(),
+        redis_sentinels=os.environ.get("REDIS_SENTINELS", ""),
+        redis_sentinel_master_name=os.environ.get("REDIS_SENTINEL_MASTER_NAME", "mymaster"),
+        redis_sentinel_password=os.environ.get("REDIS_SENTINEL_PASSWORD") or None,
+        redis_password=os.environ.get("REDIS_PASSWORD") or None,
+        redis_db=int(os.environ.get("REDIS_DB", "0")),
+        redis_retry_attempts=(
+            int(os.environ["REDIS_RETRY_ATTEMPTS"]) if os.environ.get("REDIS_RETRY_ATTEMPTS") else None
+        ),
+        redis_topology_poll_seconds=float(os.environ.get("REDIS_TOPOLOGY_POLL_SECONDS", "2.0")),
+        config_stale_if_error_seconds=float(os.environ.get("CONFIG_STALE_IF_ERROR_SECONDS", "300")),
         gateway_admin_key=os.environ.get("GATEWAY_ADMIN_KEY"),
         rate_limit_fail_open=_env_bool("RATE_LIMIT_FAIL_OPEN", True),
         rate_limit_key_ttl_seconds=int(os.environ.get("RATE_LIMIT_KEY_TTL_SECONDS", "7200")),

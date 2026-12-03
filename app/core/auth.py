@@ -20,6 +20,7 @@ import hashlib
 from fastapi import Header, HTTPException, Request, status
 
 from app.core.config import TeamConfig
+from app.core.team_store import AuthBackendUnavailable
 
 
 def hash_api_key(raw_api_key: str) -> str:
@@ -31,7 +32,21 @@ async def resolve_team(
     x_gateway_api_key: str = Header(..., alias="X-Gateway-API-Key"),
 ) -> TeamConfig:
     store = request.app.state.team_store
-    team = await store.team_by_api_key_hash(hash_api_key(x_gateway_api_key))
+    try:
+        team = await store.team_by_api_key_hash(hash_api_key(x_gateway_api_key))
+    except AuthBackendUnavailable as exc:
+        # Redis is down and this key has no recent verification: a clean,
+        # retryable 503 instead of an unhandled-exception 500.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "error": {
+                    "type": "auth_backend_unavailable",
+                    "message": "Authentication backend is temporarily unavailable; retry shortly.",
+                }
+            },
+            headers={"Retry-After": "1"},
+        ) from exc
     if team is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

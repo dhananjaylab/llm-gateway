@@ -245,3 +245,44 @@ def test_dependabot_config_parses_and_covers_every_dependency_surface():
 
     for update in doc["updates"]:
         assert update["schedule"]["interval"] in {"daily", "weekly", "monthly"}
+
+
+def test_integration_workflow_sentinel_chaos_job_cannot_skip_and_always_tears_down(integration_doc):
+    """Phase 10b: the chaos job is the only place a real failover happens. It
+    must set REQUIRE_REAL_REDIS (a missing topology fails, not skips), point the
+    test at the compose file's fixed sentinel addresses, and always tear down."""
+    import yaml
+
+    job = integration_doc["jobs"]["redis-sentinel-chaos"]
+    assert job["env"]["REQUIRE_REAL_REDIS"] == "1"
+    compose = yaml.safe_load((_REPO_ROOT / "docker-compose.ha.yml").read_text(encoding="utf-8"))
+    sentinel_ips = {
+        svc["networks"]["ha"]["ipv4_address"]
+        for name, svc in compose["services"].items()
+        if name.startswith("sentinel")
+    }
+    configured = {hp.split(":")[0] for hp in job["env"]["REDIS_SENTINELS"].split(",")}
+    assert configured == sentinel_ips, "CI sentinel addresses must match docker-compose.ha.yml"
+    # The kill command must name a service that exists and is the initial master.
+    assert job["env"]["CHAOS_KILL_CMD"].endswith("kill redis-1")
+    assert "redis-1" in compose["services"]
+    runs = [s.get("run", "") for s in job["steps"]]
+    assert any("tests/integration/test_redis_failover_chaos.py" in r for r in runs)
+    down = [s for s in job["steps"] if "down -v" in s.get("run", "")]
+    assert down and down[0].get("if") == "always()"
+    assert (_REPO_ROOT / "tests" / "integration" / "test_redis_failover_chaos.py").exists()
+
+
+def test_ha_compose_is_a_real_quorum_topology():
+    import yaml
+
+    compose = yaml.safe_load((_REPO_ROOT / "docker-compose.ha.yml").read_text(encoding="utf-8"))
+    services = compose["services"]
+    assert len([n for n in services if n.startswith("redis-")]) == 3
+    assert len([n for n in services if n.startswith("sentinel-")]) == 3, "3 sentinels for a real majority"
+    script = services["sentinel-1"]["entrypoint"][2]
+    assert "sentinel monitor mymaster 172.28.0.11 6379 2" in script, "quorum 2 of 3"
+    assert "down-after-milliseconds" in script and "failover-timeout" in script
+    assert all(s["image"].startswith("redis:8") for s in services.values())
+    addresses = [s["networks"]["ha"]["ipv4_address"] for s in services.values()]
+    assert len(addresses) == len(set(addresses)), "duplicate static addresses"

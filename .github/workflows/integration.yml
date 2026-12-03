@@ -144,6 +144,49 @@ jobs:
       - name: Run cache integration tests
         run: pytest tests/integration/test_cache_real_redis.py -v -rs
 
+  redis-sentinel-chaos:
+    # Phase 10b: kill the Redis master under live traffic against a REAL
+    # Sentinel set (1 master + 2 replicas + 3 sentinels, docker-compose.ha.yml)
+    # and assert the gateway degrades cleanly (only deliberate 503s, never an
+    # escaped error), recovers within the failover budget, keeps limiter /
+    # config-reload / circuit-breaker state working on the promoted master.
+    # fakeredis cannot reproduce any of this. Linux runner on purpose: the
+    # test process reaches the nodes at their bridge addresses (172.28.0.x).
+    name: Redis Sentinel failover chaos
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      REDIS_SENTINELS: 172.28.0.21:26379,172.28.0.22:26379,172.28.0.23:26379
+      REDIS_SENTINEL_MASTER_NAME: mymaster
+      CHAOS_KILL_CMD: docker compose -f docker-compose.ha.yml kill redis-1
+      CHAOS_RESTORE_CMD: docker compose -f docker-compose.ha.yml start redis-1
+      # A missing topology must FAIL this job, not skip the test and go green.
+      REQUIRE_REAL_REDIS: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - run: pip install -r requirements.txt
+
+      - name: Start the Sentinel topology
+        run: docker compose -f docker-compose.ha.yml up -d --wait
+
+      - name: Run the failover chaos test
+        run: pytest tests/integration/test_redis_failover_chaos.py -v -s -rs
+
+      - name: Dump topology logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.ha.yml logs --no-color --tail=100
+
+      - name: Tear the topology down
+        if: always()
+        run: docker compose -f docker-compose.ha.yml down -v
+
   load-test:
     name: k6 load test (opt-in)
     runs-on: ubuntu-latest

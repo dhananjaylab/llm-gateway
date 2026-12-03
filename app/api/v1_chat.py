@@ -127,6 +127,7 @@ from fastapi.responses import StreamingResponse
 from app.caching.cache_gateway import CacheGateway
 from app.core.auth import enforce_model_allowed, resolve_team
 from app.core.config import OrgConfig, TeamConfig
+from app.core.org_store import OrgBackendUnavailable
 from app.core.policy import apply_policy
 from app.core.pricing import calculate_cost_usd
 from app.core.schema import UnifiedChatRequest, UnifiedChatResponse, Usage
@@ -346,7 +347,22 @@ async def chat_completions(
             # docstring's note on this incidental accuracy improvement.
             estimated_tokens = estimate_reserved_tokens(enriched_request)
 
-            org = await org_store.get_org(team.org_id)
+            try:
+                org = await org_store.get_org(team.org_id)
+            except OrgBackendUnavailable as exc:
+                # Redis is down and this org was never read recently. NOT "no
+                # org" (that would silently skip org-level enforcement): fail
+                # closed with the same retryable 503 the budget ledger uses.
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail={
+                        "error": {
+                            "type": "org_config_unavailable",
+                            "message": "Org configuration is temporarily unavailable; failing closed.",
+                        }
+                    },
+                    headers={"Retry-After": "1"},
+                ) from exc
             if org is None:
                 logger.warning(
                     "team=%s has org_id=%s but no matching OrgConfig exists in Redis — "

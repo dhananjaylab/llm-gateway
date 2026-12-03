@@ -39,6 +39,7 @@ import time
 from redis.asyncio import Redis
 
 from app.core.config import DEFAULT_ORG_ID, GatewayOrgsConfig, OrgConfig
+from app.core.team_store import REDIS_UNAVAILABLE_ERRORS
 
 logger = logging.getLogger("gateway.org_store")
 
@@ -50,13 +51,30 @@ def _org_key(org_id: str) -> str:
     return f"org_config:{org_id}"
 
 
+class OrgBackendUnavailable(Exception):
+    """Redis is unreachable and no recent copy of this org exists. The chat
+    path turns it into a clean 503; it must NEVER be read as "org missing"
+    (which would silently skip org-level enforcement)."""
+
+
 class OrgConfigStore:
     CACHE_TTL_SECONDS = 2.0
     CONFIG_CHANGE_CHANNEL = _CONFIG_CHANGE_CHANNEL
 
-    def __init__(self, redis: Redis) -> None:
+    def __init__(self, redis: Redis, *, stale_if_error_seconds: float = 0.0) -> None:
         self._redis = redis
         self._cache: dict[str, tuple[float, OrgConfig]] = {}
+        # Phase 10b stale-if-error: separate from `_cache` so invalidate()
+        # cannot erase the only copy we could serve during an outage.
+        self._stale_window = stale_if_error_seconds
+        self._stale_orgs: dict[str, tuple[float, OrgConfig]] = {}
+        self._stale_counter = None
+        self._last_stale_log = float("-inf")
+
+    def bind_metrics(self, metrics) -> None:
+        self._stale_counter = (
+            None if metrics is None else metrics.config_stale_served_total.labels(store="org")
+        )
 
     # -- seeding ---------------------------------------------------------
 
@@ -117,14 +135,34 @@ class OrgConfigStore:
             if cached is not None and (time.monotonic() - cached[0]) < self.CACHE_TTL_SECONDS:
                 return cached[1]
 
-        raw = await self._redis.hgetall(_org_key(org_id))
+        try:
+            raw = await self._redis.hgetall(_org_key(org_id))
+        except REDIS_UNAVAILABLE_ERRORS as exc:
+            return self._serve_stale(org_id, exc)
         if not raw:
             self._cache.pop(org_id, None)
+            self._stale_orgs.pop(org_id, None)
             return None
 
         org = self._deserialize(raw)
-        self._cache[org_id] = (time.monotonic(), org)
+        now = time.monotonic()
+        self._cache[org_id] = (now, org)
+        self._stale_orgs[org_id] = (now, org)
         return org
+
+    def _serve_stale(self, org_id: str, exc: BaseException) -> OrgConfig:
+        entry = self._stale_orgs.get(org_id)
+        if self._stale_window > 0 and entry is not None and time.monotonic() - entry[0] <= self._stale_window:
+            if self._stale_counter is not None:
+                self._stale_counter.inc()
+            now = time.monotonic()
+            if now - self._last_stale_log >= 30.0:
+                self._last_stale_log = now
+                logger.warning(
+                    "Redis unavailable (%s): serving org %r from stale config", type(exc).__name__, org_id
+                )
+            return entry[1]
+        raise OrgBackendUnavailable(f"Redis unavailable and no recent copy of org {org_id!r}") from exc
 
     async def all_org_ids(self) -> list[str]:
         members = await self._redis.smembers(_ORG_IDS_KEY)

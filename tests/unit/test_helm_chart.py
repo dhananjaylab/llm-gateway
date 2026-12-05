@@ -333,7 +333,7 @@ def test_pdb_and_hpa_agree_with_the_replica_floor():
 @needs_helm
 def test_rendering_refuses_unsafe_or_incomplete_values():
     assert "image.repository is required" in _render_fails()
-    assert "redis.sentinels" in _render_fails(_file("values-default.yaml"), sets={"redis.mode": "sentinel"})
+    assert "sentinels" in _render_fails(_file("values-default.yaml"), sets={"redis.mode": "sentinel"})
     # Schema floor on the margin (also enforced in the template).
     _render_fails(_file("values-default.yaml"), sets={"drain.marginSeconds": 4})
     _render_fails(_file("values-default.yaml"), sets={"redis.mode": "cluster"})

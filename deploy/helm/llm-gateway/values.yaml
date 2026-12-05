@@ -1,0 +1,117 @@
+# llm-gateway chart values (Phase 10c). Redis is EXTERNAL: point `redis` at your
+# Sentinel set (recommended) or a single/managed Redis. Secrets are never put
+# in this file: reference a pre-created Secret via `secrets.existingSecret`.
+
+image:
+  repository: "" # REQUIRED, e.g. registry.example.com/llm-gateway (CI publishes no image)
+  tag: "" # defaults to the chart appVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+# --- scaling -------------------------------------------------------------------
+# One uvicorn process per pod; scale by replicas (decision D6).
+replicaCount: 3 # used only when autoscaling.enabled=false
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  # Scale down slowly: a pod that leaves must drain its open streams.
+  scaleDownStabilizationSeconds: 300
+
+# --- graceful shutdown (decision D3; app side shipped in Phase 10a) -------------
+# terminationGracePeriodSeconds is DERIVED, never set by hand:
+#   drain.timeoutSeconds + drain.preStopSleepSeconds + drain.marginSeconds   (45+5+10 = 60)
+# and the chart refuses to render unless it also covers
+#   preStop + uvicorn graceful timeout (= drain.timeoutSeconds + 5).
+drain:
+  timeoutSeconds: 45 # DRAIN_TIMEOUT_SECONDS: streams still open then get a clean SSE error
+  preStopSleepSeconds: 5 # lets endpoint removal propagate before SIGTERM
+  marginSeconds: 10 # slack on top (schema minimum 5)
+  backgroundTimeoutSeconds: 5 # DRAIN_BACKGROUND_TIMEOUT_SECONDS (billing of aborted streams)
+
+# --- Redis (external) ----------------------------------------------------------
+redis:
+  mode: standalone # standalone | sentinel
+  url: "redis://redis:6379/0" # standalone only
+  sentinels: [] # sentinel mode: ["sentinel-0.redis:26379", ...] (3+)
+  masterName: mymaster
+  # Sentinel-mode recommendations (docs/PHASE10B_IMPLEMENTATION_GUIDE.md):
+  socketTimeoutSeconds: 1.0
+  socketConnectTimeoutSeconds: 1.0
+  retryAttempts: 2 # null = redis-py default policy
+  topologyPollSeconds: 2.0
+  configStaleIfErrorSeconds: 300 # 0 disables stale-if-error auth/org config
+  ports: [6379, 26379] # used by the NetworkPolicy egress rule
+
+# --- configuration -------------------------------------------------------------
+# Extra non-secret env vars (ConfigMap). Chart-computed keys (REDIS_*, DRAIN_*,
+# UVICORN_*) always win over anything repeated here.
+config: {}
+#  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.observability:4318/v1/traces"
+#  CACHE_ENABLED: "false"
+
+# Secrets: provider API keys, GATEWAY_ADMIN_KEY, REDIS_PASSWORD, REDIS_SENTINEL_PASSWORD, SLACK_WEBHOOK_URL.
+secrets:
+  existingSecret: "" # name of a Secret whose keys are the env var names (recommended)
+  create: false # dev only: render a Secret from `data` below (values land in Helm release history)
+  data: {}
+
+extraEnv: [] # raw container env entries (e.g. valueFrom)
+
+# --- pod -----------------------------------------------------------------------
+service:
+  type: ClusterIP
+  port: 80
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 512Mi
+  limits:
+    memory: 1Gi # deliberately no CPU limit: throttling inflates tail latency on a proxy
+tmpDirSizeLimit: 256Mi # /tmp emptyDir (root filesystem is read-only)
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpread:
+  enabled: true
+  maxSkew: 1
+  # Spread across zones and nodes; ScheduleAnyway so a small cluster still schedules.
+  whenUnsatisfiable: ScheduleAnyway
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+probes:
+  startup: { periodSeconds: 2, failureThreshold: 30 } # up to 60 s to boot
+  readiness: { periodSeconds: 5, failureThreshold: 2, timeoutSeconds: 3 }
+  liveness: { periodSeconds: 10, failureThreshold: 3, timeoutSeconds: 3 }
+
+pdb:
+  enabled: true
+  maxUnavailable: 1 # only rendered when the effective replica floor is >= 2
+
+networkPolicy:
+  enabled: true
+  # Namespaces allowed to reach the gateway port (plus the release's own namespace).
+  ingressNamespaces: [ingress-nginx, monitoring]
+  redisCidrs: ["0.0.0.0/0"] # tighten to your Redis/Sentinel subnet
+  providerEgressCidrs: ["0.0.0.0/0"] # LLM provider APIs over HTTPS (443)
+  otlp:
+    enabled: false
+    cidrs: []
+    port: 4318
+
+serviceMonitor: # needs the Prometheus Operator CRDs
+  enabled: false
+  interval: 15s
+  labels: {}

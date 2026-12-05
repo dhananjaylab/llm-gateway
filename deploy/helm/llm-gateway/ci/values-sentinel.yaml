@@ -1,0 +1,21 @@
+# Production shape: Sentinel, existing Secret, OTLP via config, tuned drain.
+image:
+  repository: registry.example.com/llm-gateway
+  tag: 10c
+redis:
+  mode: sentinel
+  sentinels:
+    - sentinel-0.redis.svc:26379
+    - sentinel-1.redis.svc:26379
+    - sentinel-2.redis.svc:26379
+  masterName: mymaster
+secrets:
+  existingSecret: llm-gateway-secrets
+config:
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability:4318/v1/traces
+  # Repeating a chart-computed key must be IGNORED (computed values win):
+  DRAIN_TIMEOUT_SECONDS: "1"
+drain:
+  timeoutSeconds: 60
+  preStopSleepSeconds: 5
+  marginSeconds: 10

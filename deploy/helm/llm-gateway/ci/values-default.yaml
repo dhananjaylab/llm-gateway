@@ -1,0 +1,3 @@
+# Smallest valid install: only the required image repository.
+image:
+  repository: registry.example.com/llm-gateway

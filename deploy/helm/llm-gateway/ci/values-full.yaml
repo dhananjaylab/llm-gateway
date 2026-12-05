@@ -1,0 +1,32 @@
+# Every optional resource on.
+image:
+  repository: registry.example.com/llm-gateway
+  tag: full
+  pullPolicy: Always
+imagePullSecrets:
+  - name: regcred
+fullnameOverride: gw
+secrets:
+  create: true
+  data:
+    GATEWAY_ADMIN_KEY: dev-only
+serviceMonitor:
+  enabled: true
+  labels:
+    release: prometheus
+networkPolicy:
+  otlp:
+    enabled: true
+    cidrs: ["10.0.0.0/8"]
+podAnnotations:
+  example.com/annotation: "1"
+podLabels:
+  team: platform
+extraEnv:
+  - name: EXTRA
+    value: "1"
+nodeSelector:
+  kubernetes.io/os: linux
+tolerations:
+  - key: dedicated
+    operator: Exists

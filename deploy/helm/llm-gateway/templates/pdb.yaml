@@ -1,0 +1,14 @@
+{{- /* A PDB on a single replica would block every node drain; only render it with a floor of 2+. */ -}}
+{{- if and .Values.pdb.enabled (ge (int (include "llm-gateway.minReplicas" .)) 2) }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "llm-gateway.fullname" . }}
+  labels:
+    {{- include "llm-gateway.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: {{ .Values.pdb.maxUnavailable }}
+  selector:
+    matchLabels:
+      {{- include "llm-gateway.selectorLabels" . | nindent 6 }}
+{{- end }}

@@ -1,0 +1,11 @@
+# Single replica, no HPA/PDB/NetworkPolicy: the dev/kind shape. The PDB must NOT render (floor < 2).
+image:
+  repository: registry.example.com/llm-gateway
+  tag: ci
+autoscaling:
+  enabled: false
+replicaCount: 1
+networkPolicy:
+  enabled: false
+topologySpread:
+  enabled: false

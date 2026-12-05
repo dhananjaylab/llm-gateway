@@ -1,0 +1,33 @@
+{{- /* Chart-computed keys always win over `config` (merge keeps the first dict's values). */ -}}
+{{- $computed := dict
+  "REDIS_MODE" .Values.redis.mode
+  "REDIS_SOCKET_TIMEOUT_SECONDS" .Values.redis.socketTimeoutSeconds
+  "REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS" .Values.redis.socketConnectTimeoutSeconds
+  "REDIS_TOPOLOGY_POLL_SECONDS" .Values.redis.topologyPollSeconds
+  "CONFIG_STALE_IF_ERROR_SECONDS" .Values.redis.configStaleIfErrorSeconds
+  "DRAIN_TIMEOUT_SECONDS" .Values.drain.timeoutSeconds
+  "DRAIN_BACKGROUND_TIMEOUT_SECONDS" .Values.drain.backgroundTimeoutSeconds
+  "UVICORN_GRACEFUL_SHUTDOWN_SECONDS" (include "llm-gateway.uvicornGraceSeconds" .)
+  "UVICORN_KEEP_ALIVE_SECONDS" 5
+-}}
+{{- if eq .Values.redis.mode "sentinel" -}}
+{{- if not .Values.redis.sentinels -}}{{- fail "redis.mode=sentinel requires redis.sentinels" -}}{{- end -}}
+{{- $_ := set $computed "REDIS_SENTINELS" (join "," .Values.redis.sentinels) -}}
+{{- $_ := set $computed "REDIS_SENTINEL_MASTER_NAME" .Values.redis.masterName -}}
+{{- else -}}
+{{- $_ := set $computed "REDIS_URL" .Values.redis.url -}}
+{{- end -}}
+{{- if not (kindIs "invalid" .Values.redis.retryAttempts) -}}
+{{- $_ := set $computed "REDIS_RETRY_ATTEMPTS" .Values.redis.retryAttempts -}}
+{{- end -}}
+{{- $data := merge $computed (deepCopy .Values.config) -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "llm-gateway.fullname" . }}
+  labels:
+    {{- include "llm-gateway.labels" . | nindent 4 }}
+data:
+  {{- range $key, $value := $data }}
+  {{ $key }}: {{ $value | toString | quote }}
+  {{- end }}

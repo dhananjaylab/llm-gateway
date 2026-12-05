@@ -1,0 +1,14 @@
+llm-gateway {{ .Chart.AppVersion }} installed as {{ include "llm-gateway.fullname" . }}.
+
+Graceful shutdown: SIGTERM after a {{ .Values.drain.preStopSleepSeconds }}s preStop, {{ .Values.drain.timeoutSeconds }}s app drain,
+terminationGracePeriodSeconds={{ include "llm-gateway.terminationGraceSeconds" . }}.
+{{- if eq .Values.redis.mode "sentinel" }}
+Redis: Sentinel mode, master "{{ .Values.redis.masterName }}" via {{ len .Values.redis.sentinels }} sentinel(s).
+{{- else }}
+Redis: standalone at {{ .Values.redis.url }} (no automatic failover; see redis.mode=sentinel).
+{{- end }}
+{{- if not (include "llm-gateway.hasSecret" .) }}
+
+WARNING: no secret is wired (secrets.existingSecret is empty). Provider API keys and
+GATEWAY_ADMIN_KEY must reach the pod through a Secret or extraEnv.
+{{- end }}

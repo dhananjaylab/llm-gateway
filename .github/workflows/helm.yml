@@ -1,0 +1,90 @@
+# Phase 10c: the Helm chart is linted, rendered for every supported values
+# shape, schema-validated against Kubernetes, and asserted on.
+#
+# Why a separate workflow: it only matters when the chart (or what the chart
+# mirrors: Dockerfile, app settings, alerts) changes, and it needs helm, which
+# the other jobs don't.
+#
+# REQUIRE_HELM=1 turns the helm-dependent tests from "skip when helm is
+# missing" into "fail when helm is missing", so a green run here means the
+# chart was really rendered -- same convention as REQUIRE_REAL_REDIS.
+#
+# NOT covered (a deliberate non-goal for 10c): installing into a live
+# cluster. A `kind` smoke test is the natural next step; see
+# docs/PHASE10C_IMPLEMENTATION_GUIDE.md.
+name: Helm chart
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/helm/**"
+      - "Dockerfile"
+      - "app/core/config.py"
+      - "deploy/prometheus/alerts.yml"
+      - "tests/unit/test_helm_chart.py"
+      - ".github/workflows/helm.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "deploy/helm/**"
+      - "Dockerfile"
+      - "app/core/config.py"
+      - "deploy/prometheus/alerts.yml"
+      - "tests/unit/test_helm_chart.py"
+      - ".github/workflows/helm.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  helm-chart:
+    name: Helm lint, render and validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      REQUIRE_HELM: "1"
+      # Validate against the oldest Kubernetes the chart claims (Chart.yaml kubeVersion).
+      KUBERNETES_VERSION: "1.27.0"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      # The chart tests import app.core.config (to compare defaults); jsonschema
+      # is only needed for the values-schema tests.
+      - run: pip install -r requirements.txt jsonschema
+
+      - name: helm lint (every values shape)
+        run: |
+          set -eu
+          chart=deploy/helm/llm-gateway
+          for values in "$chart"/ci/values-*.yaml; do
+            echo "::group::helm lint $values"
+            helm lint "$chart" --strict -f "$values"
+            echo "::endgroup::"
+          done
+
+      - name: Render every values shape and validate against the Kubernetes schemas
+        run: |
+          set -eu
+          chart=deploy/helm/llm-gateway
+          for values in "$chart"/ci/values-*.yaml; do
+            echo "::group::kubeconform $values"
+            # CRDs (ServiceMonitor) have no schema in the default catalogue: skipped, everything else is strict.
+            helm template gw "$chart" -f "$values" | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 \
+              -strict -summary -ignore-missing-schemas -kubernetes-version "$KUBERNETES_VERSION" -
+            echo "::endgroup::"
+          done
+
+      - name: Assert on the rendered manifests
+        run: pytest tests/unit/test_helm_chart.py -v -rs

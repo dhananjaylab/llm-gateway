@@ -9,5 +9,5 @@
 # to the same floor as the gateway's fastapi[standard]/uvicorn[standard]
 # so both images build from a consistent, already-verified baseline.
 fastapi[standard]>=0.165.0,<0.166
-uvicorn[standard]>=0.54.0,<0.55
+uvicorn[standard]>=0.55.0,<0.56
 pydantic>=2.14.4,<3

@@ -1,12 +1,12 @@
 fastapi[standard]>=0.141.1,<0.142
 uvicorn[standard]>=0.53.0,<0.54
 pydantic>=2.13.5,<3
-httpx>=0.28.1,<0.29
+httpx>=0.29.0,<0.30
 pyyaml>=6.0.3,<7
 python-dotenv>=1.2.3,<2
 redis>=8.1,<9
 opentelemetry-sdk>=1.45.2,<1.46
-opentelemetry-exporter-otlp-proto-http>=1.45.2,<1.46
+opentelemetry-exporter-otlp-proto-http>=1.45.3,<1.46
 opentelemetry-instrumentation-fastapi>=0.66b2,<0.67
 prometheus-client>=0.26,<0.27
 pytest>=9.1.1,<10
@@ -32,7 +32,7 @@ respx>=0.23.1,<0.24
 # server parses FILTER server-side in C, not through this Python library.
 fakeredis[lua,vectorset]>=2.38.0,<3
 tiktoken>=0.14,<0.15
-google-genai>=2.24.0,<2.25
+google-genai>=3.7.0,<3.8
 sentencepiece>=0.2.2,<0.3
 # Phase 9b: local, zero-cost, zero-credential embeddings for the semantic
 # cache layer (app/caching/embedding.py) -- ONNX Runtime CPU inference,

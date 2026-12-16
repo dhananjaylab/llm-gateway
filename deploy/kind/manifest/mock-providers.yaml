@@ -1,0 +1,38 @@
+# Phase 10d: the repo's own mock providers (deploy/mock-providers), so the
+# smoke test needs no real provider key and no outbound network.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-providers
+  namespace: llm-gateway-smoke
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: mock-providers}
+  template:
+    metadata:
+      labels: {app: mock-providers}
+    spec:
+      nodeSelector:
+        smoke-role: infra
+      containers:
+        - name: mock-providers
+          image: llm-gateway-mock-providers:kind
+          imagePullPolicy: Never
+          command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "9000"]
+          ports:
+            - containerPort: 9000
+          readinessProbe:
+            httpGet: {path: /healthz, port: 9000}
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-providers
+  namespace: llm-gateway-smoke
+spec:
+  selector: {app: mock-providers}
+  ports:
+    - port: 9000
+      targetPort: 9000

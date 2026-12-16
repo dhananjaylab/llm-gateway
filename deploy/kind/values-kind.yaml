@@ -1,0 +1,54 @@
+# Phase 10d: chart values for the kind smoke test (NOT a production example).
+#
+# - image is built and `kind load`ed by scripts/kind_smoke_up.sh; pullPolicy Never
+#   guarantees a missing load fails loudly instead of pulling something else.
+# - HPA off and replicaCount 3: the test needs a fixed, known replica floor
+#   (PDB, maxUnavailable 0 and "never fewer than 3 ready" all depend on it).
+# - drain.* is deliberately NOT overridden: the test asserts the chart's real
+#   derived grace period (45 + 5 + 10 = 60 s), not a shortened one.
+# - Provider base URLs point at the in-cluster mock-providers; no real keys.
+# - Secrets via secrets.create is DEV ONLY (values land in release history);
+#   acceptable for a throwaway CI cluster, wrong for anything real.
+image:
+  repository: llm-gateway
+  tag: kind
+  pullPolicy: Never
+
+fullnameOverride: gw
+replicaCount: 3
+autoscaling:
+  enabled: false
+
+redis:
+  url: "redis://redis:6379/0"
+
+config:
+  HEALTH_CHECK_ENABLED: "false" # deterministic: no background probing noise during the scenarios
+  METRICS_ENABLED: "true"
+  OPENAI_BASE_URL: "http://mock-providers:9000/openai"
+  ANTHROPIC_BASE_URL: "http://mock-providers:9000/anthropic"
+  OLLAMA_BASE_URL: "http://mock-providers:9000/ollama"
+  GEMINI_BASE_URL: "http://mock-providers:9000/gemini/v1beta"
+
+secrets:
+  create: true
+  data:
+    GATEWAY_ADMIN_KEY: smoke-admin-key
+    OPENAI_API_KEY: mock-key
+    ANTHROPIC_API_KEY: mock-key
+    GEMINI_API_KEY: mock-key
+
+nodeSelector:
+  smoke-role: gateway
+
+# kindnet does not enforce policies; keep the render surface identical to
+# production defaults elsewhere (helm.yml) and keep this install simple.
+networkPolicy:
+  enabled: false
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi

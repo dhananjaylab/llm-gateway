@@ -1,0 +1,41 @@
+# Phase 10d: in-cluster load generator. It runs INSIDE the cluster because
+# `kubectl port-forward` pins to one pod and dies when that pod is deleted,
+# which would make every disruption scenario meaningless.
+#
+# It reuses the gateway image (python + httpx already installed). The script
+# itself (tests/e2e/loadgen.py) is mounted from the ConfigMap that
+# scripts/kind_smoke_up.sh creates from the file, so the script under test and
+# the script that runs are the same bytes.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loadgen
+  namespace: llm-gateway-smoke
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: loadgen}
+  template:
+    metadata:
+      labels: {app: loadgen}
+    spec:
+      nodeSelector:
+        smoke-role: infra
+      containers:
+        - name: loadgen
+          image: llm-gateway:kind
+          imagePullPolicy: Never
+          command: ["python", "-u", "/loadgen/loadgen.py"]
+          env:
+            - {name: TARGET_URL, value: "http://gw/v1/chat/completions"}
+            - {name: API_KEY, value: "sk-gw-datascience-demo-001"}
+            - {name: MODEL, value: "tier-1-reasoning"}
+            - {name: RPS, value: "25"}
+            - {name: WORKERS, value: "8"}
+          volumeMounts:
+            - name: script
+              mountPath: /loadgen
+      volumes:
+        - name: script
+          configMap:
+            name: loadgen-script

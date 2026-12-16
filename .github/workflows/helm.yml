@@ -9,9 +9,9 @@
 # missing" into "fail when helm is missing", so a green run here means the
 # chart was really rendered -- same convention as REQUIRE_REAL_REDIS.
 #
-# NOT covered (a deliberate non-goal for 10c): installing into a live
-# cluster. A `kind` smoke test is the natural next step; see
-# docs/PHASE10C_IMPLEMENTATION_GUIDE.md.
+# Installing into a live cluster is covered by kind.yml (Phase 10d). This
+# workflow also renders deploy/kind/values-kind.yaml (tests/unit/test_kind_smoke_assets.py)
+# because that render test needs helm and REQUIRE_HELM=1 lives here.
 name: Helm chart
 
 on:
@@ -23,6 +23,8 @@ on:
       - "app/core/config.py"
       - "deploy/prometheus/alerts.yml"
       - "tests/unit/test_helm_chart.py"
+      - "tests/unit/test_kind_smoke_assets.py"
+      - "deploy/kind/**"
       - ".github/workflows/helm.yml"
   pull_request:
     branches: [main]
@@ -32,6 +34,8 @@ on:
       - "app/core/config.py"
       - "deploy/prometheus/alerts.yml"
       - "tests/unit/test_helm_chart.py"
+      - "tests/unit/test_kind_smoke_assets.py"
+      - "deploy/kind/**"
       - ".github/workflows/helm.yml"
   workflow_dispatch: {}
 
@@ -87,4 +91,4 @@ jobs:
           done
 
       - name: Assert on the rendered manifests
-        run: pytest tests/unit/test_helm_chart.py -v -rs
+        run: pytest tests/unit/test_helm_chart.py tests/unit/test_kind_smoke_assets.py -v -rs

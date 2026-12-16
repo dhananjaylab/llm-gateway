@@ -164,7 +164,7 @@ class HealthTracker:
         sample_count = len(entries)
         error_rate = sum(1 for e in entries if not e["ok"]) / sample_count
         latencies = sorted(e["latency_ms"] for e in entries)
-        p99_index = max(0, min(sample_count - 1, int(round(0.99 * (sample_count - 1)))))
+        p99_index = max(0, min(sample_count - 1, round(0.99 * (sample_count - 1))))
         p99_latency_ms = latencies[p99_index]
         last_checked_at = max(e["ts"] for e in entries)
 

@@ -222,7 +222,7 @@ async def test_run_one_round_probes_every_configured_pair_exactly_once(tracker: 
     }
 
     def _resolve(model_id: str):
-        provider, _, provider_model = model_id.partition(":")
+        _provider, _, provider_model = model_id.partition(":")
         return adapters[model_id], provider_model
 
     checker = HealthChecker(

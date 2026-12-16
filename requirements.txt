@@ -41,4 +41,4 @@ sentencepiece>=0.2.2,<0.3
 # first" pass, Sep 2026) -- this stack moves monthly like everything else
 # in requirements.txt. Pulls in onnxruntime and numpy transitively; no
 # GPU dependency.
-fastembed>=0.8.1,<0.9
+fastembed>=0.10,<0.11

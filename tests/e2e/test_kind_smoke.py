@@ -411,8 +411,16 @@ def test_s4_redis_outage_flips_readiness_without_restarts(steady):
             p["name"]: (exec_http_code(p["name"], "/livez"), exec_http_code(p["name"], "/readyz"))
             for p in gateway_pods()
         }
-        time.sleep(8)  # hold the outage so the load generator records it
-        during = window_stats(load_records(), t_flip, time.time() - 1)
+        during = wait_until(
+            lambda: (
+                stats
+                if (stats := window_stats(load_records(), t_flip, time.time())).final_failed > 0
+                else None
+            ),
+            timeout=45,
+            interval=1,
+            what="load generator to log a failed request during the Redis outage",
+        )
     finally:
         kubectl("scale", "deploy/redis", "--replicas=1")
     kubectl("rollout", "status", "deploy/redis", "--timeout=180s", timeout=200)

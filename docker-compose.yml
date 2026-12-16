@@ -132,7 +132,7 @@ services:
     # service below, so the real secret never has to live in this
     # checked-in compose file or in alertmanager.yml itself. This is the
     # "auto" option from Phase 5 sign-off, over a manual pre-flight step.
-    image: alpine:3.20
+    image: alpine:3.25
     environment:
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
     volumes:

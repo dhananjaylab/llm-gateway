@@ -1,0 +1,23 @@
+# Phase 10d: the kind cluster the smoke test runs in.
+#
+# 1 control-plane + 3 workers. The workers are labelled so the test can drain a
+# gateway node WITHOUT also evicting Redis, the mock providers or the load
+# generator (which would turn a PDB test into an outage test):
+#   smoke-role=infra    -> redis, mock-providers, loadgen (never drained)
+#   smoke-role=gateway  -> the gateway pods (two nodes, one is drained in S3)
+#
+# kind's default CNI (kindnet) does NOT enforce NetworkPolicy, so the chart's
+# policy is rendered but not exercised here (see docs/PHASE10D_IMPLEMENTATION_GUIDE.md).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker
+    labels:
+      smoke-role: infra
+  - role: worker
+    labels:
+      smoke-role: gateway
+  - role: worker
+    labels:
+      smoke-role: gateway

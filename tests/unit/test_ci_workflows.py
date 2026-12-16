@@ -26,10 +26,18 @@ _DEPENDABOT_PATH = _REPO_ROOT / ".github" / "dependabot.yml"
 
 
 _YAML_1_1_BOOLS = {
-    "yes": True, "Yes": True, "YES": True,
-    "true": True, "True": True, "TRUE": True,
-    "no": False, "No": False, "NO": False,
-    "false": False, "False": False, "FALSE": False,
+    "yes": True,
+    "Yes": True,
+    "YES": True,
+    "true": True,
+    "True": True,
+    "TRUE": True,
+    "no": False,
+    "No": False,
+    "NO": False,
+    "false": False,
+    "False": False,
+    "FALSE": False,
 }
 # "on"/"off" (in any casing) are the one corner of YAML 1.1's bool literal
 # set that GitHub Actions workflows rely on staying a plain STRING -- `on:`
@@ -44,13 +52,13 @@ _KEEP_AS_STRING = {"on", "On", "ON", "off", "Off", "OFF"}
 def _bool_constructor(loader: yaml.SafeLoader, node: yaml.ScalarNode):
     """
     Convert YAML boolean literals to Python booleans while preserving configured values as strings.
-    
+
     Parameters:
-    	loader (yaml.SafeLoader): YAML loader constructing the scalar value.
-    	node (yaml.ScalarNode): Scalar node to convert.
-    
+        loader (yaml.SafeLoader): YAML loader constructing the scalar value.
+        node (yaml.ScalarNode): Scalar node to convert.
+
     Returns:
-    	The preserved string or corresponding Python boolean value.
+        The preserved string or corresponding Python boolean value.
     """
     value = loader.construct_scalar(node)
     if value in _KEEP_AS_STRING:
@@ -68,12 +76,12 @@ _WorkflowSafeLoader.add_constructor("tag:yaml.org,2002:bool", _bool_constructor)
 def _load(path: Path) -> dict:
     """
     Load a workflow YAML file into a dictionary.
-    
+
     Parameters:
-    	path (Path): Path to the YAML workflow file.
-    
+        path (Path): Path to the YAML workflow file.
+
     Returns:
-    	dict: Parsed workflow configuration.
+        dict: Parsed workflow configuration.
     """
     with open(path, encoding="utf-8") as f:
         return yaml.load(f, Loader=_WorkflowSafeLoader)
@@ -83,9 +91,9 @@ def _load(path: Path) -> dict:
 def ci_doc() -> dict:
     """
     Load the CI workflow configuration.
-    
+
     Returns:
-    	dict: The parsed contents of the CI workflow file.
+        dict: The parsed contents of the CI workflow file.
     """
     assert (_WORKFLOWS_DIR / "ci.yml").exists()
     return _load(_WORKFLOWS_DIR / "ci.yml")
@@ -95,7 +103,7 @@ def ci_doc() -> dict:
 def integration_doc() -> dict:
     """
     Load and parse the integration workflow configuration.
-    
+
     Returns:
         dict: The parsed contents of integration.yml.
     """
@@ -185,11 +193,7 @@ def _compose_jobs(integration_doc: dict) -> list[dict]:
 
 def test_integration_workflow_always_tears_down_the_stack(integration_doc):
     for job in _compose_jobs(integration_doc):
-        down_steps = [
-            s
-            for s in job["steps"]
-            if "docker compose down" in s.get("run", "")
-        ]
+        down_steps = [s for s in job["steps"] if "docker compose down" in s.get("run", "")]
         assert down_steps, f"job {job.get('name')} never tears the stack down"
         assert down_steps[0].get("if") == "always()", (
             "teardown must run even if an earlier step failed, or a failed CI run "

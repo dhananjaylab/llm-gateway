@@ -673,9 +673,51 @@ def test_cli_update_baseline_writes_it_but_refuses_to_bless_failures(tmp_path):
     assert code == 0 and "fail" in json.loads(path3.read_text())["cases"].values()
 
 
+def test_cli_update_baseline_preserves_cases_outside_only(tmp_path):
+    code, path = _cli_run(
+        FakeStack(),
+        tmp_path,
+        "--has",
+        "cache",
+        "--only",
+        "routing/tier1-primary",
+        "--update-baseline",
+        baseline={"routing/tier1-primary": "fail", "unselected/case": "pass"},
+    )
+
+    cases = json.loads(path.read_text())["cases"]
+    assert code == 0
+    assert cases["routing/tier1-primary"] == "pass"
+    assert cases["unselected/case"] == "pass"
+
+
 def test_cli_exits_two_for_a_missing_required_capability_and_a_bad_only_pattern(tmp_path):
     assert _cli_run(FakeStack(recorder=False), tmp_path, "--require", "request_recorder")[0] == 2
     assert _cli_run(FakeStack(), tmp_path, "--only", "nothing/matches")[0] == 2
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        '{"version": 99, "cases": {}}',
+        "{not-json",
+        '{"version": 1, "cases": []}',
+        '{"version": 1, "cases": {"case": "unknown"}}',
+    ],
+)
+def test_cli_exits_two_for_an_invalid_baseline(tmp_path, capsys, contents):
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(contents)
+    gw, mk = FakeStack().clients()
+
+    code = cli.main(
+        ["run", "--admin-key", "k", "--wait-circuits", "0", "--baseline", str(baseline)],
+        gateway=gw,
+        mock=mk,
+    )
+
+    assert code == 2
+    assert "baseline error:" in capsys.readouterr().err
 
 
 def test_cli_rejects_an_unknown_capability_name():

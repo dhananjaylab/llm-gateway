@@ -137,7 +137,11 @@ def main(
         return 2
 
     baseline_path = Path(args.baseline)
-    baseline = report.load_baseline(baseline_path)
+    try:
+        baseline = report.load_baseline(baseline_path)
+    except (OSError, UnicodeError, ValueError) as exc:
+        print(f"baseline error: {exc}", file=sys.stderr)
+        return 2
     verdict = report.compare(result, baseline) if baseline else None
     summary = report.render_markdown(result, verdict)
     print(summary)
@@ -155,7 +159,9 @@ def main(
                 file=sys.stderr,
             )
             return 1
-        baseline_path.write_text(json.dumps(report.build_baseline(result), indent=2) + "\n")
+        updated_baseline = report.build_baseline(result)
+        updated_baseline["cases"] = {**baseline, **updated_baseline["cases"]}
+        baseline_path.write_text(json.dumps(updated_baseline, indent=2) + "\n")
         print(f"baseline written: {baseline_path}")
         return 0
     if verdict is None:

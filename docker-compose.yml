@@ -101,7 +101,7 @@ services:
     restart: "no"
 
   prometheus:
-    image: prom/prometheus:v3.13.2
+    image: prom/prometheus:v3.17.0
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--web.enable-lifecycle"

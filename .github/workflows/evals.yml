@@ -57,7 +57,7 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.15"
 
       # The harness needs only httpx and pyyaml; take the exact specs the
       # gateway itself pins rather than a second, drifting set.

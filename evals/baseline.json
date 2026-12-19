@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "cases": {
+    "cache_exact/cache-is-not-shared-across-requested-models": "pass",
+    "cache_exact/different-prompt-misses": "pass",
+    "cache_exact/high-temperature-is-never-cached": "pass",
+    "cache_exact/identical-request-hits": "pass",
+    "fallback/a-literal-model-never-falls-back": "pass",
+    "fallback/every-provider-down-is-a-clean-error-naming-the-whole-chain": "pass",
+    "fallback/primary-and-secondary-down-uses-ollama": "pass",
+    "fallback/primary-down-uses-secondary": "pass",
+    "fallback/three-providers-down-uses-gemini": "pass",
+    "policy/email-is-redacted-before-it-leaves": "pass",
+    "policy/phone-number-is-redacted-before-it-leaves": "pass",
+    "policy/ssn-is-redacted-before-it-leaves": "pass",
+    "policy/team-system-prompt-is-injected": "pass",
+    "policy/text-without-pii-is-left-alone": "pass",
+    "routing/literal-anthropic-is-served-as-asked": "pass",
+    "routing/literal-ollama-is-served-as-asked": "pass",
+    "routing/model-outside-the-allow-list-is-refused": "pass",
+    "routing/tier1-primary": "pass",
+    "routing/unknown-api-key-is-rejected": "pass"
+  }
+}

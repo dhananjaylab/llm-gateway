@@ -1,0 +1,61 @@
+suite: cache_exact
+description: Exact-match response cache. Run with the semantic layer OFF (CACHE_SEMANTIC_ENABLED=false) so a near-duplicate prompt cannot hit by similarity.
+order: 30
+requires: [cache]
+defaults:
+  api_key: sk-gw-datascience-demo-001
+  model: tier-1-reasoning
+cases:
+  - id: identical-request-hits
+    steps:
+      -
+        request:
+          temperature: 0
+          messages: [{role: user, content: "{{run_id}} cache: what is 3+3?"}]
+        expect:
+          status: 200
+          cache: miss
+          served_model: "openai:gpt-5.6-sol"
+      - request:
+          temperature: 0
+          messages: [{role: user, content: "{{run_id}} cache: what is 3+3?"}]
+        expect:
+          status: 200
+          cache: hit
+          served_model: "cache:openai:gpt-5.6-sol"
+
+  - id: different-prompt-misses
+    steps:
+      - request:
+          temperature: 0
+          messages: [{role: user, content: "{{run_id}} cache: question alpha"}]
+        expect: {status: 200, cache: miss}
+      - request:
+          temperature: 0
+          messages: [{role: user, content: "{{run_id}} cache: question beta"}]
+        expect: {status: 200, cache: miss}
+
+  - id: high-temperature-is-never-cached
+    description: Above CACHE_MAX_TEMPERATURE a response is not cacheable, so a repeat is a miss.
+    steps:
+      - request:
+          temperature: 1.0
+          messages: [{role: user, content: "{{run_id}} cache: creative prompt"}]
+        expect: {status: 200, cache: miss}
+      - request:
+          temperature: 1.0
+          messages: [{role: user, content: "{{run_id}} cache: creative prompt"}]
+        expect: {status: 200, cache: miss}
+
+  - id: cache-is-not-shared-across-requested-models
+    description: The same prompt asked of a different requested model is its own scope.
+    steps:
+      - request:
+          temperature: 0
+          messages: [{role: user, content: "{{run_id}} cache: scope check"}]
+        expect: {status: 200, cache: miss}
+      - model: "anthropic:claude-sonnet-5"
+        request:
+          temperature: 0
+          messages: [{role: user, content: "{{run_id}} cache: scope check"}]
+        expect: {status: 200, cache: miss, served_model: "anthropic:claude-sonnet-5"}

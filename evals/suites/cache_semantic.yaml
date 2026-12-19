@@ -1,0 +1,60 @@
+suite: cache_semantic
+description: |
+  Semantic cache must-hit / must-NOT-hit pairs. UNVERIFIED HYPOTHESES: this suite needs Redis 8
+  vector sets and the FastEmbed model, neither of which was available when it was written, so
+  none of these expectations has ever been run. Enable it (--has semantic_cache) against a
+  real stack and treat the first run as calibration, not as a gate. The must-NOT-hit pairs
+  are the valuable ones: a false cache hit returns a wrong answer with a 200.
+order: 40
+requires: [cache, semantic_cache]
+defaults:
+  api_key: sk-gw-datascience-demo-001
+  model: tier-1-reasoning
+cases:
+  - id: casing-and-punctuation-hit
+    tags: [calibration]
+    steps:
+      - request:
+          temperature: 0
+          messages: [{role: user, content: "{{run_id}} What is the capital of France?"}]
+        expect: {status: 200, cache: miss}
+      - request:
+          temperature: 0
+          messages: [{role: user, content: "{{run_id}} what is the capital of france"}]
+        expect: {status: 200, cache: hit}
+
+  - id: negation-must-not-hit
+    tags: [calibration, false-positive]
+    steps:
+      - request:
+          temperature: 0
+          messages: [{role: user, content: "{{run_id}} Please cancel my subscription today."}]
+        expect: {status: 200, cache: miss}
+      - request:
+          temperature: 0
+          messages: [{role: user, content: "{{run_id}} Please do not cancel my subscription today."}]
+        expect: {status: 200, cache: miss}
+
+  - id: different-entity-must-not-hit
+    tags: [calibration, false-positive]
+    steps:
+      - request:
+          temperature: 0
+          messages: [{role: user, content: "{{run_id}} What is the capital of France?"}]
+        expect: {status: 200, cache: miss}
+      - request:
+          temperature: 0
+          messages: [{role: user, content: "{{run_id}} What is the capital of Germany?"}]
+        expect: {status: 200, cache: miss}
+
+  - id: different-number-must-not-hit
+    tags: [calibration, false-positive]
+    steps:
+      - request:
+          temperature: 0
+          messages: [{role: user, content: "{{run_id}} Transfer 100 dollars to savings."}]
+        expect: {status: 200, cache: miss}
+      - request:
+          temperature: 0
+          messages: [{role: user, content: "{{run_id}} Transfer 10000 dollars to savings."}]
+        expect: {status: 200, cache: miss}

@@ -12,7 +12,7 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY chaos.py main.py ./
+COPY chaos.py recorder.py main.py ./
 
 EXPOSE 9000
 

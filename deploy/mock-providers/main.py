@@ -44,9 +44,11 @@ from chaos import ChaosController, ChaosInjectedError
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from recorder import RequestRecorder
 
 app = FastAPI(title="LLM Gateway Mock Providers", version="1.0.0")
 chaos = ChaosController()
+recorder = RequestRecorder()
 
 # Deterministic, small usage numbers -- mirrors tests/unit/conftest.py's
 # FakeAdapter convention (input=10) so a reader cross-referencing the two
@@ -120,6 +122,18 @@ async def reset_chaos(provider: str | None = None, model: str = "*"):
     return {"cleared": provider or "all"}
 
 
+@app.get("/_requests")
+async def get_requests(provider: str | None = None, since_seq: int = 0, limit: int = 200):
+    """Outbound-request log for the eval harness (see recorder.py)."""
+    return recorder.snapshot(provider=provider, since_seq=since_seq, limit=limit)
+
+
+@app.post("/_requests/reset")
+async def reset_requests():
+    recorder.clear()
+    return {"cleared": True}
+
+
 @app.get("/healthz")
 async def healthz():
     return {"status": "ok"}
@@ -162,6 +176,7 @@ def _mock_tool_call(payload: dict, *, provider: str) -> dict | None:
 async def openai_responses(request: Request):
     payload = await request.json()
     model = payload.get("model", "mock-model")
+    recorder.record(provider="openai", model=model, payload=payload)
     await chaos.apply(provider="openai", model=model)
 
     if payload.get("stream"):
@@ -226,6 +241,7 @@ async def _openai_stream(model: str, *, tool_call: dict | None = None):
 async def anthropic_messages(request: Request):
     payload = await request.json()
     model = payload.get("model", "mock-model")
+    recorder.record(provider="anthropic", model=model, payload=payload)
     await chaos.apply(provider="anthropic", model=model)
 
     if payload.get("stream"):
@@ -303,6 +319,7 @@ async def _anthropic_stream(model: str, *, tool_call: dict | None = None):
 async def ollama_chat(request: Request):
     payload = await request.json()
     model = payload.get("model", "mock-model")
+    recorder.record(provider="ollama", model=model, payload=payload)
     await chaos.apply(provider="ollama", model=model)
 
     if payload.get("stream"):
@@ -367,6 +384,7 @@ async def gemini_generate_content(model_and_action: str, request: Request):
     # field -- split it back apart rather than requiring FastAPI to
     # route on a literal colon in the path.
     model = model_and_action.split(":", 1)[0]
+    recorder.record(provider="gemini", model=model, payload=await request.json())
     await chaos.apply(provider="gemini", model=model)
 
     return {

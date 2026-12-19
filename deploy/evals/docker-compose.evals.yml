@@ -1,0 +1,17 @@
+# Phase 11a: compose override for the gateway evals (.github/workflows/evals.yml).
+#
+#   docker compose -f docker-compose.yml -f deploy/evals/docker-compose.evals.yml up -d --build --wait redis mock-providers gateway
+#
+# - CACHE_ENABLED on: the cache_exact suite needs the response cache. The runner
+#   turns the per-team flag on for the duration of the run and restores it.
+# - CACHE_SEMANTIC_ENABLED off: with the semantic layer on, a "different prompt
+#   must miss" case could hit by embedding similarity and flake. The semantic
+#   suite (cache_semantic) is separate and not enabled in CI yet.
+# - HEALTH_CHECK_ENABLED off: background probes hit the same mock the cases
+#   inject faults into, and would add noise to circuit-breaker state.
+services:
+  gateway:
+    environment:
+      CACHE_ENABLED: "true"
+      CACHE_SEMANTIC_ENABLED: "false"
+      HEALTH_CHECK_ENABLED: "false"

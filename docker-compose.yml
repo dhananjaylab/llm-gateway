@@ -208,7 +208,7 @@ services:
 
   # -- load-test profile: `docker compose --profile load-test run --rm k6` ---
   k6:
-    image: grafana/k6:1.8.3
+    image: grafana/k6:2.4.0
     profiles: ["load-test"]
     volumes:
       - ./loadtest:/scripts:ro

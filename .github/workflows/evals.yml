@@ -1,0 +1,96 @@
+# Phase 11a: gateway evals -- declarative behaviour cases (evals/suites/*.yaml)
+# run against a live gateway + the mock providers, gated on a committed baseline
+# (evals/baseline.json). Measures what the GATEWAY does (routing, fallback order,
+# cache hit/miss, what is sent upstream); it does not score model answers.
+#
+# Lighter than integration.yml on purpose: only redis, mock-providers and the
+# gateway (plus whatever the gateway depends_on), no Prometheus/Grafana/Alertmanager.
+#
+# The cache_semantic suite is NOT run here yet: it needs Redis 8 vector sets and
+# the FastEmbed model, and its expectations have never been run. Enable it (and
+# add `semantic_cache` to --has) once it has been calibrated against a real stack.
+name: Evals
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "evals/**"
+      - "app/**"
+      - "config/**"
+      - "deploy/mock-providers/**"
+      - "deploy/evals/**"
+      - "docker-compose.yml"
+      - "Dockerfile"
+      - ".github/workflows/evals.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "evals/**"
+      - "app/**"
+      - "config/**"
+      - "deploy/mock-providers/**"
+      - "deploy/evals/**"
+      - "docker-compose.yml"
+      - "Dockerfile"
+      - ".github/workflows/evals.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gateway-evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GATEWAY_ADMIN_KEY: ci-admin-key-not-a-secret
+      GATEWAY_BASE_URL: http://localhost:8000
+      MOCK_PROVIDERS_BASE_URL: http://localhost:9000
+      COMPOSE: docker compose -f docker-compose.yml -f deploy/evals/docker-compose.evals.yml
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      # The harness needs only httpx and pyyaml; take the exact specs the
+      # gateway itself pins rather than a second, drifting set.
+      - name: Install the harness dependencies
+        run: grep -iE '^(httpx|pyyaml)' requirements.txt | xargs pip install
+
+      - name: Validate the suite files
+        run: python -m evals validate
+
+      - name: Start redis, mock-providers and the gateway
+        run: $COMPOSE up -d --build --wait --wait-timeout 180 redis mock-providers gateway
+
+      # --require makes a missing capability a hard failure (exit 2), so this
+      # job cannot go green by silently skipping the cache or policy suites.
+      - name: Run the evals
+        run: >
+          python -m evals run
+          --has cache
+          --require cache,request_recorder
+          --report-json evals-report.json
+          --summary-md "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: evals-report
+          path: evals-report.json
+          if-no-files-found: ignore
+
+      - name: Dump service logs on failure
+        if: failure()
+        run: $COMPOSE logs --no-color --tail=200
+
+      - name: Stop the stack
+        if: always()
+        run: $COMPOSE down -v

@@ -1,0 +1,50 @@
+suite: routing
+description: Requests reach the model the config says they should, and are refused when they should be.
+order: 10
+defaults:
+  api_key: sk-gw-datascience-demo-001   # the public demo key from config/teams.yaml
+  model: tier-1-reasoning
+cases:
+  - id: tier1-primary
+    description: With every provider healthy, a tier request is served by the first link of its chain.
+    request:
+      messages: [{role: user, content: "{{run_id}} routing: say hello"}]
+    expect:
+      status: 200
+      served_model: "openai:gpt-5.6-sol"
+      content_contains: ["mock response"]
+      max_latency_ms: 5000
+
+  - id: literal-anthropic-is-served-as-asked
+    description: A literal provider:model id is its own one-link chain; no surprise substitution.
+    model: "anthropic:claude-sonnet-5"
+    request:
+      messages: [{role: user, content: "{{run_id}} routing: literal anthropic"}]
+    expect:
+      status: 200
+      served_model: "anthropic:claude-sonnet-5"
+
+  - id: literal-ollama-is-served-as-asked
+    model: "ollama:llama3.2"
+    request:
+      messages: [{role: user, content: "{{run_id}} routing: literal ollama"}]
+    expect:
+      status: 200
+      served_model: "ollama:llama3.2"
+
+  - id: unknown-api-key-is-rejected
+    api_key: sk-not-a-real-key
+    request:
+      messages: [{role: user, content: "{{run_id}} routing: bad key"}]
+    expect:
+      status: 401
+      error_type: invalid_api_key
+
+  - id: model-outside-the-allow-list-is-refused
+    description: A model the team is not allowed to call is refused before any provider is contacted.
+    model: "openai:gpt-5.6-terra"
+    request:
+      messages: [{role: user, content: "{{run_id}} routing: not allowed"}]
+    expect:
+      status: 403
+      error_type: model_not_allowed

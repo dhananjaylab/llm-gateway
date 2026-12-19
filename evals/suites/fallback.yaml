@@ -1,0 +1,55 @@
+suite: fallback
+description: Provider outages (injected through the mock's chaos API) move traffic down the chain, in order. Runs LAST, because failures open circuit breakers.
+order: 90
+defaults:
+  api_key: sk-gw-datascience-demo-001
+  model: tier-1-reasoning
+cases:
+  - id: primary-down-uses-secondary
+    chaos: [{provider: openai, model: "*"}]
+    request:
+      messages: [{role: user, content: "{{run_id}} fallback: openai down"}]
+    expect:
+      status: 200
+      served_model: "anthropic:claude-sonnet-5"
+
+  - id: primary-and-secondary-down-uses-ollama
+    chaos: [{provider: openai, model: "*"}, {provider: anthropic, model: "*"}]
+    request:
+      messages: [{role: user, content: "{{run_id}} fallback: openai and anthropic down"}]
+    expect:
+      status: 200
+      served_model: "ollama:llama3.2"
+
+  - id: three-providers-down-uses-gemini
+    chaos: [{provider: openai, model: "*"}, {provider: anthropic, model: "*"}, {provider: ollama, model: "*"}]
+    request:
+      messages: [{role: user, content: "{{run_id}} fallback: three down"}]
+    expect:
+      status: 200
+      served_model: "gemini:gemini-3.6-flash"
+
+  - id: every-provider-down-is-a-clean-error-naming-the-whole-chain
+    description: The error is a 503 that lists every link tried, in chain order, not a raw provider error.
+    chaos:
+      - {provider: openai, model: "*"}
+      - {provider: anthropic, model: "*"}
+      - {provider: ollama, model: "*"}
+      - {provider: gemini, model: "*"}
+    request:
+      messages: [{role: user, content: "{{run_id}} fallback: all down"}]
+    expect:
+      status: 503
+      error_type: fallback_chain_exhausted
+      error_chain: ["openai:gpt-5.6-sol", "anthropic:claude-sonnet-5", "ollama:llama3.2", "gemini:gemini-3.6-flash"]
+
+  - id: a-literal-model-never-falls-back
+    description: Asking for a specific model must fail rather than be answered by another one.
+    model: "openai:gpt-5.4"
+    chaos: [{provider: openai, model: "*"}]
+    request:
+      messages: [{role: user, content: "{{run_id}} fallback: literal model, provider down"}]
+    expect:
+      status: 503
+      error_type: fallback_chain_exhausted
+      error_chain: ["openai:gpt-5.4"]

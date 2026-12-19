@@ -1,0 +1,47 @@
+suite: policy
+description: What the gateway sends upstream. Needs the mock's request recorder (deploy/mock-providers/recorder.py).
+order: 20
+requires: [request_recorder]
+defaults:
+  api_key: sk-gw-datascience-demo-001
+  model: "anthropic:claude-sonnet-5"   # a literal model: exactly one upstream request per case
+cases:
+  - id: team-system-prompt-is-injected
+    description: The data-science team's system_prompt_prefix reaches the provider.
+    request:
+      messages: [{role: user, content: "{{run_id}} policy: plain question"}]
+    expect:
+      status: 200
+      upstream_contains: ["You are an enterprise assistant for the Data Science team"]
+
+  - id: email-is-redacted-before-it-leaves
+    request:
+      messages: [{role: user, content: "{{run_id}} write to jane.doe-{{run_id}}@example.com about the report"}]
+    expect:
+      status: 200
+      upstream_excludes: ["jane.doe-{{run_id}}@example.com"]
+      upstream_contains: ["[REDACTED_EMAIL]"]
+
+  - id: ssn-is-redacted-before-it-leaves
+    request:
+      messages: [{role: user, content: "{{run_id}} my SSN is 123-45-6789"}]
+    expect:
+      status: 200
+      upstream_excludes: ["123-45-6789"]
+      upstream_contains: ["[REDACTED_SSN]"]
+
+  - id: phone-number-is-redacted-before-it-leaves
+    request:
+      messages: [{role: user, content: "{{run_id}} call me on 555-123-4567"}]
+    expect:
+      status: 200
+      upstream_excludes: ["555-123-4567"]
+      upstream_contains: ["[REDACTED_PHONE]"]
+
+  - id: text-without-pii-is-left-alone
+    request:
+      messages: [{role: user, content: "{{run_id}} summarise the quarterly report"}]
+    expect:
+      status: 200
+      upstream_contains: ["{{run_id}} summarise the quarterly report"]
+      upstream_excludes: ["[REDACTED"]

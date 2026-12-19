@@ -1,0 +1,33 @@
+flowchart TB
+  subgraph HOT["Request path (unchanged, never waits on evals)"]
+    REQ["client request"] --> GW["gateway: auth, limits, budget, cache, fallback"]
+    GW --> RESP["response to client"]
+  end
+  subgraph ONLINE["11b online scoring (async, off the hot path)"]
+    GATE{"sampling gate: team eval.enabled, base rate, fallback-served and cache-hit boosts, per-pod cap"}
+    RED["apply the team's PII redaction"]
+    Q["bounded in-memory queue (drop and count when full)"]
+    W["scorer workers"]
+    H["heuristic scorers: format, JSON validity, refusal, length"]
+    J["LLM judge via the gateway itself, team system-eval, own budget, no self-scoring"]
+  end
+  RESP -. "sampled copy" .-> GATE
+  GATE --> RED --> Q --> W
+  W --> H
+  W --> J
+  J -.-> GW
+  subgraph SINKS["scores only, never content"]
+    M["Prometheus: gen_ai_eval_score by route, model, provider, scorer"]
+    O["OTel event gen_ai.evaluation.result keyed by gen_ai.response.id"]
+    S["Redis stream eval:results, capped"]
+  end
+  H --> M & O & S
+  J --> M & O & S
+  M --> A["alerts: EvalQualityRegression (warning, min sample size)"]
+  S --> API["GET /admin/evals"]
+  subgraph OFFLINE["11a offline harness (CI)"]
+    D["datasets: cases with expectations"] --> R["runner"]
+    R --> MOCK["gateway + mock providers"]
+    R --> REP["report vs committed baseline"]
+    REP --> GATE2["CI gate with noise tolerance"]
+  end

@@ -136,6 +136,7 @@ from app.observability.metrics import record_token_usage_and_cost
 from app.observability.tracing import internal_span
 from app.providers.base import ProviderError
 from app.providers.registry import UnknownProviderError, resolve_model
+from app.quality.service import REASON_FALLBACK, REASON_SEMANTIC_HIT
 from app.ratelimit.budget import BudgetUnavailableError
 from app.ratelimit.estimator import estimate_input_tokens, estimate_reserved_tokens
 from app.ratelimit.output_tokenizer import count_partial_output_tokens
@@ -319,6 +320,17 @@ async def chat_completions(
                         # and the counter above, not a CLIENT span for a
                         # provider call that never happened.
                         cached_response = cache_result.response
+                        # Phase 11b: a semantic hit is the response most likely to be
+                        # wrong for THIS prompt, so it is sampled at the boosted rate.
+                        # Exact hits repeat an already-sampled response: skipped.
+                        quality = getattr(app_state, "quality", None)
+                        if quality is not None and cache_result.layer == "semantic":
+                            quality.observe(
+                                team=team,
+                                request=enriched_request,
+                                response=cached_response,
+                                reasons=(REASON_SEMANTIC_HIT,),
+                            )
                         response.headers["X-Gateway-Cache"] = "hit"
                         response.headers["X-Gateway-Served-Model"] = (
                             f"{cached_response.provider}:{cached_response.model_served}"
@@ -600,6 +612,18 @@ async def chat_completions(
             metrics.request_duration_seconds.labels(
                 provider=provider_label, model=model_label, status="200"
             ).observe(duration_s)
+
+        # Phase 11b: observe-only; a no-op unless the team opted in. Never blocks,
+        # alters or fails the response (see app/quality/service.py).
+        quality = getattr(app_state, "quality", None)
+        if quality is not None:
+            served = f"{adapter.provider_name}:{provider_model}"
+            quality.observe(
+                team=team,
+                request=enriched_request,
+                response=unified,
+                reasons=(REASON_FALLBACK,) if chain and served != chain[0] else (),
+            )
 
         return unified
     except HTTPException as exc:

@@ -673,6 +673,53 @@ def test_cli_update_baseline_writes_it_but_refuses_to_bless_failures(tmp_path):
     assert code == 0 and "fail" in json.loads(path3.read_text())["cases"].values()
 
 
+def test_cli_update_baseline_drops_cases_that_no_longer_exist_in_any_suite(tmp_path):
+    code, path = _cli_run(
+        FakeStack(),
+        tmp_path,
+        "--has",
+        "cache",
+        "--only",
+        "routing/tier1-primary",
+        "--update-baseline",
+        baseline={
+            "routing/tier1-primary": "pass",
+            "routing/deleted-case": "pass",
+            "fallback/primary-down-uses-secondary": "pass",
+        },
+    )
+    cases = json.loads(path.read_text())["cases"]
+    assert code == 0
+    assert "routing/deleted-case" not in cases, "a case removed from the suites must not linger as 'dropped'"
+    assert cases["fallback/primary-down-uses-secondary"] == "pass", (
+        "an existing case outside --only is preserved"
+    )
+
+
+def test_a_partial_run_is_not_failed_for_cases_it_did_not_select(tmp_path):
+    baseline = _all_pass_baseline()
+    code, _ = _cli_run(FakeStack(), tmp_path, "--has", "cache", "--only", "routing/*", baseline=baseline)
+    assert code == 0
+
+
+def test_a_partial_run_still_fails_on_a_regression_in_a_selected_case(tmp_path):
+    baseline = _all_pass_baseline()
+    broken = FakeStack(
+        chain=[
+            "anthropic:claude-sonnet-5",
+            "openai:gpt-5.6-sol",
+            "ollama:llama3.2",
+            "gemini:gemini-3.6-flash",
+        ]
+    )
+    assert _cli_run(broken, tmp_path, "--has", "cache", "--only", "routing/*", baseline=baseline)[0] == 1
+
+
+def test_a_full_run_still_fails_when_a_baseline_case_vanished(tmp_path):
+    baseline = {**_all_pass_baseline(), "routing/vanished": "pass"}
+    assert _cli_run(FakeStack(), tmp_path, "--has", "cache", baseline=baseline)[0] == 1
+
+
 def test_cli_update_baseline_preserves_cases_outside_only(tmp_path):
     code, path = _cli_run(
         FakeStack(),
@@ -682,13 +729,13 @@ def test_cli_update_baseline_preserves_cases_outside_only(tmp_path):
         "--only",
         "routing/tier1-primary",
         "--update-baseline",
-        baseline={"routing/tier1-primary": "fail", "unselected/case": "pass"},
+        baseline={"routing/tier1-primary": "fail", "fallback/primary-down-uses-secondary": "pass"},
     )
 
     cases = json.loads(path.read_text())["cases"]
     assert code == 0
     assert cases["routing/tier1-primary"] == "pass"
-    assert cases["unselected/case"] == "pass"
+    assert cases["fallback/primary-down-uses-secondary"] == "pass"
 
 
 def test_cli_exits_two_for_a_missing_required_capability_and_a_bad_only_pattern(tmp_path):

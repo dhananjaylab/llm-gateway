@@ -42,7 +42,9 @@ def load_baseline(path: str | Path) -> dict[str, str]:
     cases = data.get("cases")
     if not isinstance(cases, dict):
         raise ValueError(f"{p}: baseline 'cases' must be a JSON object")
-    if any(not isinstance(case_id, str) or status not in {"pass", "fail"} for case_id, status in cases.items()):
+    if any(
+        not isinstance(case_id, str) or status not in {"pass", "fail"} for case_id, status in cases.items()
+    ):
         raise ValueError(f"{p}: invalid baseline case entry")
     return dict(cases)
 

@@ -142,7 +142,11 @@ def main(
     except (OSError, UnicodeError, ValueError) as exc:
         print(f"baseline error: {exc}", file=sys.stderr)
         return 2
-    verdict = report.compare(result, baseline) if baseline else None
+    # A partial run (--only) is judged against the cases it selected: the rest were
+    # not attempted, so they are not "dropped".
+    selected = {r.id for r in result.results}
+    scoped = {k: v for k, v in baseline.items() if k in selected} if args.only else baseline
+    verdict = report.compare(result, scoped) if baseline else None
     summary = report.render_markdown(result, verdict)
     print(summary)
     if args.summary_md:
@@ -160,7 +164,12 @@ def main(
             )
             return 1
         updated_baseline = report.build_baseline(result)
-        updated_baseline["cases"] = {**baseline, **updated_baseline["cases"]}
+        # Keep recorded cases this run did not touch (a --only update), but only while
+        # they still exist: a deleted or renamed case must not linger and read as
+        # "dropped" forever.
+        known = {c.id for s in suites for c in s.cases}
+        kept = {k: v for k, v in baseline.items() if k in known}
+        updated_baseline["cases"] = {**kept, **updated_baseline["cases"]}
         baseline_path.write_text(json.dumps(updated_baseline, indent=2) + "\n")
         print(f"baseline written: {baseline_path}")
         return 0

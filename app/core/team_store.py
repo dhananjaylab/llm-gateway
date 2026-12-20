@@ -148,6 +148,9 @@ class TeamConfigStore:
                 # than relying on Redis's own (nonexistent) bool type —
                 # see module docstring.
                 "semantic_cache_enabled": "1" if team.semantic_cache_enabled else "0",
+                # Phase 11b: same explicit-string persistence; "" = use default rate.
+                "eval_enabled": "1" if team.eval_enabled else "0",
+                "eval_sample_rate": "" if team.eval_sample_rate is None else repr(team.eval_sample_rate),
             },
         )
         pipe.sadd(_TEAM_IDS_KEY, team.team_id)
@@ -175,6 +178,9 @@ class TeamConfigStore:
             # team written before this phase shipped has no such field at
             # all, and must read back as caching-off, not raise.
             semantic_cache_enabled=raw.get("semantic_cache_enabled", "0") == "1",
+            # Phase 11b: absent on teams written before this phase -> off.
+            eval_enabled=raw.get("eval_enabled", "0") == "1",
+            eval_sample_rate=float(raw["eval_sample_rate"]) if raw.get("eval_sample_rate") else None,
         )
 
     # -- reads -------------------------------------------------------------

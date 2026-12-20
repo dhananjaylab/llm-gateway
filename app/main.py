@@ -50,12 +50,14 @@ import contextlib
 import logging
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from redis.asyncio import Redis
 
 from app.api.admin import router as admin_router
+from app.api.admin_quality import router as admin_quality_router
 from app.api.v1_chat import router as v1_chat_router
 from app.caching.cache_gateway import CacheGateway
 from app.caching.embedding import FastEmbedProvider
@@ -76,6 +78,9 @@ from app.lifecycle.supervisor import ListenerStatus, supervise_pubsub
 from app.observability.metrics import build_metrics
 from app.observability.tracing import init_tracing
 from app.providers.registry import all_configured_provider_models, close_all_adapters, resolve_model
+from app.quality.judge import LLMJudge
+from app.quality.scorers import default_heuristic_scorers
+from app.quality.service import QualityService
 from app.ratelimit.budget import BudgetEnforcer
 from app.ratelimit.combined import CombinedQuotaChecker
 from app.ratelimit.limiter import RateLimiter
@@ -433,6 +438,40 @@ def _build_lifespan(redis_client_override: Redis | None):
                 len(settings.redis_sentinels.split(",")),
             )
 
+        # -- Phase 11b: online quality scoring -------------------------------
+        # Off unless EVAL_ONLINE_ENABLED=true; `app.state.quality` is None
+        # otherwise and the request path skips it with one attribute check.
+        app.state.quality = None
+        judge_client: httpx.AsyncClient | None = None
+        if settings.eval_online_enabled:
+            judge = None
+            if settings.eval_judge_enabled:
+                if settings.eval_judge_api_key:
+                    # In-process client against THIS app: the judge call runs the
+                    # full pipeline (auth, limits, budget, fallback, tracing) as
+                    # the `system-eval` team. No network hop, no second client.
+                    judge_client = httpx.AsyncClient(
+                        transport=httpx.ASGITransport(app=app), base_url="http://gateway.internal"
+                    )
+                    judge = LLMJudge(
+                        client=judge_client,
+                        api_key=settings.eval_judge_api_key,
+                        model=settings.eval_judge_model,
+                        timeout_seconds=settings.eval_judge_timeout_seconds,
+                    )
+                else:
+                    logger.warning("EVAL_JUDGE_ENABLED=true but EVAL_JUDGE_API_KEY is unset: heuristics only")
+            app.state.quality = QualityService(
+                settings=settings,
+                redis=redis_client,
+                metrics=app.state.metrics,
+                tracer=app.state.tracer,
+                scorers=default_heuristic_scorers(),
+                judge=judge,
+            )
+            app.state.quality.start()
+            logger.info("online quality scoring enabled (judge=%s)", "on" if judge else "off")
+
         # Phase 10a: startup is complete -- /startupz and /readyz may now
         # report success. SIGTERM begins a drain (see app/lifecycle/drain.py);
         # the previous handler (uvicorn's) is chained, never replaced.
@@ -451,6 +490,11 @@ def _build_lifespan(redis_client_override: Redis | None):
             # Phase 10a: let billing handed off by aborted streams finish
             # before Redis is closed underneath it.
             await app.state.drain.wait_background(timeout=settings.drain_background_timeout_seconds)
+            # Phase 11b: stop scoring first; queued samples are discarded (never persisted).
+            if app.state.quality is not None:
+                await app.state.quality.aclose()
+            if judge_client is not None:
+                await judge_client.aclose()
             listener_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await listener_task
@@ -534,6 +578,7 @@ def create_app(*, redis_client: Redis | None = None, span_exporter_override=None
 
     app.include_router(v1_chat_router)
     app.include_router(admin_router)
+    app.include_router(admin_quality_router)
     # Outermost user middleware (added last): counts in-flight requests and
     # enforces drain. Tracing was wired above, before any ASGI call.
     app.add_middleware(LifecycleMiddleware, drain=app.state.drain)

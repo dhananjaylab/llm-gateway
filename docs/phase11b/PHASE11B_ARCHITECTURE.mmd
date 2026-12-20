@@ -1,0 +1,30 @@
+flowchart TB
+  client([Client]) --> gw
+  subgraph gw["Gateway request path (unchanged behaviour)"]
+    direction TB
+    auth[auth + policy + redaction] --> cache{cache lookup}
+    cache -->|exact hit| ret1[return]
+    cache -->|semantic hit| obsS[observe: boosted]
+    cache -->|miss| route[limits + budget + fallback chain] --> ret2[return response]
+    route --> obsF[observe: base, or boosted if fallback-served]
+    obsS --> ret1
+  end
+  obsS & obsF -->|"sync, no I/O, never raises"| gate{"team opted in?<br/>not system-eval?<br/>rate draw + per-min cap"}
+  gate -->|no| skip[(nothing kept)]
+  gate -->|yes| red["redact_pii + length cap<br/>(always, any team policy)"]
+  red -->|put_nowait| q[["bounded in-memory queue<br/>content lives only here"]]
+  q -.->|full| drop[drop + gen_ai_eval_dropped_total]
+  q --> w[workers x N]
+  w --> heur[heuristic scorers<br/>format, truncation, JSON, refusal]
+  w -->|in-process ASGI call as system-eval| judge[LLM judge via the gateway<br/>own budget + rate limit + fallback]
+  judge -.->|re-enters pipeline, never sampled| gw
+  heur & judge --> sinks
+  subgraph sinks["Sinks: scores and ids only, no content"]
+    direction TB
+    prom[(gen_ai_eval_score histogram)]
+    otel[(OTel event gen_ai.evaluation.result)]
+    rs[(Redis stream eval:results, capped)]
+  end
+  rs --> adm[GET /admin/evals]
+  classDef priv fill:#fdecea,stroke:#c0392b;
+  class q,red priv;

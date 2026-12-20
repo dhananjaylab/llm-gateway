@@ -106,6 +106,12 @@ class TeamConfig(BaseModel):
     # you Redis persistence for free, only the PATCH merge for free. See
     # app/core/team_store.py.
     semantic_cache_enabled: bool = False
+    # Phase 11b: online quality scoring is opt-in per team (default off) --
+    # see docs/PHASE11_KICKOFF_SCOPING.md decision E2. Top-level for the same
+    # reason as semantic_cache_enabled: update_team() merges flat fields.
+    # `eval_sample_rate` None = use the gateway default (EVAL_BASE_SAMPLE_RATE).
+    eval_enabled: bool = False
+    eval_sample_rate: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class OrgConfig(BaseModel):
@@ -447,6 +453,25 @@ class GatewaySettings(BaseModel):
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_dimension: int = 384
 
+    # -- Phase 11b: online quality scoring ------------------------------------
+    # docs/PHASE11_KICKOFF_SCOPING.md E2-E6. `eval_online_enabled` is the
+    # gateway-level kill switch (default OFF); a team must ALSO set
+    # `TeamConfig.eval_enabled`. Sampled content lives only in a bounded
+    # in-memory queue and is never persisted -- only scores and ids are.
+    eval_online_enabled: bool = False
+    eval_base_sample_rate: float = 0.02
+    eval_boost_sample_rate: float = 0.25  # fallback-served / semantic-cache-hit responses
+    eval_max_per_minute: int = 30  # per pod; the cost ceiling on judge calls
+    eval_queue_max: int = 100
+    eval_worker_concurrency: int = 2
+    eval_max_content_chars: int = 4000  # per message / per response, bounds memory
+    eval_stream_maxlen: int = 10000  # approximate cap on the Redis stream `eval:results`
+    eval_judge_enabled: bool = False
+    eval_judge_team_id: str = "system-eval"  # its own budget + rate limits; never scored (loop guard)
+    eval_judge_api_key: str | None = None
+    eval_judge_model: str = "tier-2-fast"
+    eval_judge_timeout_seconds: float = 30.0
+
     # -- Phase 10a: lifecycle / graceful drain -------------------------------
     # See docs/PHASE10_KICKOFF_SCOPING.md Sec 4 and decision D3. The
     # invariant that matters: uvicorn's `--timeout-graceful-shutdown` must be
@@ -534,6 +559,19 @@ def get_gateway_settings() -> GatewaySettings:
         embedding_provider=os.environ.get("EMBEDDING_PROVIDER", "fastembed"),
         embedding_model=os.environ.get("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5"),
         embedding_dimension=int(os.environ.get("EMBEDDING_DIMENSION", "384")),
+        eval_online_enabled=_env_bool("EVAL_ONLINE_ENABLED", False),
+        eval_base_sample_rate=float(os.environ.get("EVAL_BASE_SAMPLE_RATE", "0.02")),
+        eval_boost_sample_rate=float(os.environ.get("EVAL_BOOST_SAMPLE_RATE", "0.25")),
+        eval_max_per_minute=int(os.environ.get("EVAL_MAX_PER_MINUTE", "30")),
+        eval_queue_max=int(os.environ.get("EVAL_QUEUE_MAX", "100")),
+        eval_worker_concurrency=int(os.environ.get("EVAL_WORKER_CONCURRENCY", "2")),
+        eval_max_content_chars=int(os.environ.get("EVAL_MAX_CONTENT_CHARS", "4000")),
+        eval_stream_maxlen=int(os.environ.get("EVAL_STREAM_MAXLEN", "10000")),
+        eval_judge_enabled=_env_bool("EVAL_JUDGE_ENABLED", False),
+        eval_judge_team_id=os.environ.get("EVAL_JUDGE_TEAM_ID", "system-eval"),
+        eval_judge_api_key=os.environ.get("EVAL_JUDGE_API_KEY") or None,
+        eval_judge_model=os.environ.get("EVAL_JUDGE_MODEL", "tier-2-fast"),
+        eval_judge_timeout_seconds=float(os.environ.get("EVAL_JUDGE_TIMEOUT_SECONDS", "30")),
         drain_timeout_seconds=float(os.environ.get("DRAIN_TIMEOUT_SECONDS", "45")),
         drain_background_timeout_seconds=float(os.environ.get("DRAIN_BACKGROUND_TIMEOUT_SECONDS", "5")),
         listener_backoff_base_seconds=float(os.environ.get("LISTENER_BACKOFF_BASE_SECONDS", "0.5")),

@@ -68,6 +68,9 @@ _TTFT_BUCKETS = (0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10)
 # (docs/PHASE9B_KICKOFF_SCOPING.md Sec 4.2), not an evenly-spread range.
 _CACHE_SIMILARITY_BUCKETS = (0.5, 0.7, 0.8, 0.85, 0.9, 0.93, 0.95, 0.97, 0.98, 0.99, 0.995, 1.0)
 
+# Phase 11b: scores are in [0, 1]; the judge emits quarters, heuristics 0/1.
+_EVAL_SCORE_BUCKETS = (0.0, 0.25, 0.5, 0.75, 1.0)
+
 # Document 05: "0=Closed, 1=Half-Open, 2=Open" -- see module docstring.
 _CIRCUIT_GAUGE_VALUES = {"closed": 0, "half_open": 1, "open": 2}
 
@@ -123,6 +126,11 @@ class GatewayMetrics:
     redis_ping_ok: Gauge
     redis_failovers_total: Counter
     config_stale_served_total: Counter
+    # -- Phase 11b: online quality scoring (flagged additions; scores only,
+    # never content -- docs/PHASE11_KICKOFF_SCOPING.md E6) ------------------
+    eval_score: Histogram
+    eval_dropped_total: Counter
+    eval_queue_depth: Gauge
 
 
 def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
@@ -265,6 +273,27 @@ def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
             "(Phase 10b). store=auth: an API key's team; store=org: an org's config. "
             "Non-zero means a Redis outage is in progress.",
             ["store"],
+            registry=registry,
+        ),
+        eval_score=Histogram(
+            "gen_ai_eval_score",
+            "Online quality score in [0, 1] (1 = good) for a sampled response, per scorer "
+            "(Phase 11b). Observed only for teams that opted in; carries no content.",
+            ["route", "model", "provider", "scorer"],
+            buckets=_EVAL_SCORE_BUCKETS,
+            registry=registry,
+        ),
+        eval_dropped_total=Counter(
+            "gen_ai_eval_dropped_total",
+            "Samples or scores dropped before reaching a sink (Phase 11b). reason: queue_full, "
+            "rate_cap, judge_budget, judge_rate_limited, judge_unavailable, judge_bad_output, "
+            "scorer_error, sink_error, observe_error, worker_error.",
+            ["reason"],
+            registry=registry,
+        ),
+        eval_queue_depth=Gauge(
+            "gen_ai_eval_queue_depth",
+            "Samples waiting for a scorer on this pod (Phase 11b); bounded by EVAL_QUEUE_MAX.",
             registry=registry,
         ),
     )

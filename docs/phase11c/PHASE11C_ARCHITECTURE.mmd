@@ -1,0 +1,28 @@
+flowchart TB
+  subgraph gw["Gateway (11b, running)"]
+    obs[observe: sampled_for = base / fallback / semantic_cache_hit] --> svc[QualityService scores]
+    svc --> hist[("gen_ai_eval_score<br/>+ sampled_for label (F4)")]
+    svc --> cnt[("gen_ai_eval_scored_total (F4)")]
+    svc --> stream[(Redis stream eval:results)]
+  end
+  hist & cnt -->|scrape| prom[Prometheus]
+  subgraph c1["11c-1: alerts (no content, scores only)"]
+    prom --> rec["recording rules<br/>k, n per window<br/>Wilson lower bound"]
+    rec --> alerts["quality.yml alerts<br/>heuristic bad-rate / judge vs baseline<br/>fallback gap / cache gap / eval health"]
+    alerts --> am[Alertmanager] --> slack[Slack: warning only]
+    prom --> graf[Grafana quality.json]
+    ci["CI: promtool check + test rules"] -.-> alerts
+  end
+  subgraph c2["11c-2: offline tools (files you supply)"]
+    labels[/"labels.jsonl<br/>~100 human-labelled pairs"/] --> cal["evals.calibrate<br/>deployed rubric, 3 repeats"]
+    cal -->|judge call as system-eval| obs
+    cal --> rep[kappa + CI, sens/spec, bias checks, verdict]
+    rep -->|"--record (aggregates only)"| calrec[(Redis eval:calibration<br/>bound to model + rubric hash)]
+    calrec --> adm["GET /admin/evals<br/>corrected bad-rate + CI"]
+    calrec --> gauge[("gen_ai_eval_judge_calibrated")] --> alerts
+    pairs[/"pairs.jsonl<br/>same / different answer"/] --> audit["evals.cache_audit<br/>threshold sweep, per hard-negative class"]
+    audit --> thr["proposed CACHE_SIMILARITY_THRESHOLD<br/>(you decide)"]
+  end
+  alerts -.->|"SemanticCacheQualityGap points to"| audit
+  classDef off fill:#eef6ff,stroke:#2a6fb0;
+  class labels,pairs,cal,audit,rep,calrec,adm,gauge,thr off;

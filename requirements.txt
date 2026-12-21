@@ -1,5 +1,5 @@
 fastapi[standard]>=0.168.1,<0.169
-uvicorn[standard]>=0.53.0,<0.54
+uvicorn[standard]>=0.58,<0.59
 pydantic>=2.13.5,<3
 httpx>=0.29.0,<0.30
 pyyaml>=6.0.4,<7
@@ -8,9 +8,9 @@ redis>=8.2.0,<9
 opentelemetry-sdk>=1.46.1,<1.47
 opentelemetry-exporter-otlp-proto-http>=1.46.1,<1.47
 opentelemetry-instrumentation-fastapi>=0.67b1,<0.68
-prometheus-client>=0.26,<0.27
+prometheus-client>=0.27,<0.28
 pytest>=9.1.1,<10
-pytest-asyncio>=1.4.0,<1.5
+pytest-asyncio>=1.5,<1.6
 respx>=0.23.1,<0.24
 # Phase 9b: the `vectorset` extra is REQUIRED, not optional, to exercise
 # Redis 8 vector-set commands (VADD/VSIM/VSETATTR/...) under fakeredis --
@@ -32,7 +32,7 @@ respx>=0.23.1,<0.24
 # server parses FILTER server-side in C, not through this Python library.
 fakeredis[lua,vectorset]>=2.38.0,<3
 tiktoken>=0.14,<0.15
-google-genai>=3.7.0,<3.8
+google-genai>=3.12,<3.13
 sentencepiece>=0.2.2,<0.3
 # Phase 9b: local, zero-cost, zero-credential embeddings for the semantic
 # cache layer (app/caching/embedding.py) -- ONNX Runtime CPU inference,
@@ -41,4 +41,9 @@ sentencepiece>=0.2.2,<0.3
 # first" pass, Sep 2026) -- this stack moves monthly like everything else
 # in requirements.txt. Pulls in onnxruntime and numpy transitively; no
 # GPU dependency.
-fastembed>=0.8.1,<0.9
+fastembed>=0.10,<0.11
+
+# Phase 11c-1: syntax-checks every PromQL expression in deploy/prometheus/quality.yml
+# (tests/unit/test_quality_rules.py). Test-only; the test skips if it is missing.
+# Syntax only -- semantics are checked by `promtool test rules` in CI.
+promql-parser>=0.12,<0.13

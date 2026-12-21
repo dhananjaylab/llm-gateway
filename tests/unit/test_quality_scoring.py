@@ -38,7 +38,7 @@ from app.quality.scorers import (
     TruncationScorer,
     default_heuristic_scorers,
 )
-from app.quality.service import STREAM_KEY, QualityService, Sampler
+from app.quality.service import STREAM_KEY, QualityService, Sampler, sampled_for
 from tests.unit.conftest import ADMIN_KEY, DATA_SCIENCE_KEY, FakeAdapter, running_app_client
 from tests.unit.test_v1_chat_cache_wiring import (
     _app_state,
@@ -357,12 +357,24 @@ async def test_scores_reach_the_histogram_the_stream_and_an_otel_event_without_a
 
     # histogram: one observation per applicable scorer, labelled without content
     for scorer in ("format", "truncation", "refusal"):
-        labels = {"route": "openai:gpt-5.4", "model": "gpt-5.4", "provider": "openai", "scorer": scorer}
+        labels = {
+            "route": "openai:gpt-5.4",
+            "model": "gpt-5.4",
+            "provider": "openai",
+            "scorer": scorer,
+            "sampled_for": "base",
+        }
         assert m.registry.get_sample_value("gen_ai_eval_score_count", labels) == 1.0
     assert (
         m.registry.get_sample_value(
             "gen_ai_eval_score_count",
-            {"route": "openai:gpt-5.4", "model": "gpt-5.4", "provider": "openai", "scorer": "json_validity"},
+            {
+                "route": "openai:gpt-5.4",
+                "model": "gpt-5.4",
+                "provider": "openai",
+                "scorer": "json_validity",
+                "sampled_for": "base",
+            },
         )
         is None
     )
@@ -803,3 +815,72 @@ async def test_with_the_gateway_switch_off_nothing_is_wired(fake_redis, monkeypa
     app = create_app(redis_client=fake_redis)
     async with running_app_client(app):
         assert app.state.quality is None
+
+
+# -- Phase 11c: sampled_for label and gen_ai_eval_scored_total ------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reasons", "label"),
+    [
+        ((), "base"),
+        (("base",), "base"),
+        (("fallback",), "fallback"),
+        (("semantic_cache_hit",), "semantic_cache_hit"),
+        (("fallback", "semantic_cache_hit"), "semantic_cache_hit"),
+    ],
+)
+def test_sampled_for_maps_reasons_to_exactly_one_bounded_label(reasons, label):
+    assert sampled_for(reasons) == label
+
+
+async def test_boosted_samples_are_recorded_under_their_own_population():
+    svc, m = _service()
+    svc.start()
+    _observe(svc, response=_response(rid="a"), reasons=("fallback",))
+    _observe(svc, response=_response(rid="b"), reasons=("semantic_cache_hit",))
+    _observe(svc, response=_response(rid="c"))
+    await asyncio.wait_for(svc.join(), 5)
+    await svc.aclose()
+    for population in ("fallback", "semantic_cache_hit", "base"):
+        labels = {
+            "route": "openai:gpt-5.4",
+            "model": "gpt-5.4",
+            "provider": "openai",
+            "scorer": "format",
+            "sampled_for": population,
+        }
+        assert m.registry.get_sample_value("gen_ai_eval_score_count", labels) == 1.0, population
+
+
+async def test_scored_total_counts_samples_per_team_not_scores_per_sample():
+    svc, m = _service()
+    svc.start()
+    _observe(svc, team=_team_on(team_id="alpha"))
+    _observe(svc, team=_team_on(team_id="alpha"))
+    _observe(svc, team=_team_on(team_id="beta"))
+    await asyncio.wait_for(svc.join(), 5)
+    await svc.aclose()
+    get = lambda t: m.registry.get_sample_value("gen_ai_eval_scored_total", {"team_id": t})  # noqa: E731
+    assert (get("alpha"), get("beta")) == (2.0, 1.0), "3 heuristic scorers each, but 1 count per sample"
+
+
+async def test_a_sample_that_produced_no_score_is_not_counted_as_scored():
+    class _Never:
+        name = "never"
+
+        async def score(self, sample):
+            return None
+
+    metrics = build_metrics()
+    svc = QualityService(
+        settings=_settings(),
+        redis=fakeredis.FakeAsyncRedis(decode_responses=True),
+        metrics=metrics,
+        scorers=[_Never()],
+    )
+    svc.start()
+    _observe(svc)
+    await asyncio.wait_for(svc.join(), 5)
+    await svc.aclose()
+    assert metrics.registry.get_sample_value("gen_ai_eval_scored_total", {"team_id": "data-science"}) is None

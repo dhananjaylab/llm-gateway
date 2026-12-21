@@ -1,0 +1,55 @@
+# Phase 11c-1: run the REAL promtool over the quality rules and their unit tests.
+#
+# tests/unit/test_quality_rules.py can only check syntax and arithmetic in Python; this is
+# the job that evaluates the PromQL (vector matching, group_left, `and on (...)`, the
+# Wilson lower bound, the n >= 30 gate) against synthetic series. It also runs
+# `promtool check rules` over slo.yml and alerts.yml, which Phase 10 never had a chance to
+# run (see slo.yml's header). The promtool image tag is kept equal to the Prometheus image
+# in docker-compose.yml (asserted in tests/unit/test_quality_rules.py).
+name: Prometheus rules
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/prometheus/**"
+      - ".github/workflows/prometheus-rules.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "deploy/prometheus/**"
+      - ".github/workflows/prometheus-rules.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prometheus-rules-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PROMETHEUS_IMAGE: prom/prometheus:v3.17.0
+
+jobs:
+  promtool:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: promtool check config
+        run: |
+          docker run --rm --entrypoint promtool -v "$PWD/deploy/prometheus:/p:ro" \
+            "$PROMETHEUS_IMAGE" check config /p/prometheus.yml
+
+      - name: promtool check rules
+        run: |
+          docker run --rm --entrypoint promtool -v "$PWD/deploy/prometheus:/p:ro" \
+            "$PROMETHEUS_IMAGE" check rules \
+            /p/alerts.yml /p/slo.yml /p/quality.yml /p/quality_baselines.yml
+
+      - name: promtool test rules (quality)
+        run: |
+          docker run --rm --entrypoint promtool -v "$PWD/deploy/prometheus:/p:ro" \
+            "$PROMETHEUS_IMAGE" test rules /p/tests/quality_test.yml

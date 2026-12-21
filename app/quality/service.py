@@ -48,6 +48,16 @@ REASON_SEMANTIC_HIT = "semantic_cache_hit"
 _BOOST_REASONS = {REASON_FALLBACK, REASON_SEMANTIC_HIT}
 
 
+def sampled_for(reasons: tuple[str, ...]) -> str:
+    """The single `sampled_for` label value for a sample. Semantic-cache hits win over
+    fallback because that is the population the cache audit compares with `base`."""
+    if REASON_SEMANTIC_HIT in reasons:
+        return REASON_SEMANTIC_HIT
+    if REASON_FALLBACK in reasons:
+        return REASON_FALLBACK
+    return REASON_BASE
+
+
 class Sampler:
     """Rate decision + per-minute cap. Clock and RNG are injectable for tests."""
 
@@ -235,6 +245,8 @@ class QualityService:
             return
         for name, value in scores.items():
             self._emit_metric(sample, name, value)
+        if self._metrics is not None:
+            self._metrics.eval_scored_total.labels(team_id=sample.team_id).inc()
         self._emit_event(job, scores)
         await self._write_stream(sample, scores)
 
@@ -243,7 +255,11 @@ class QualityService:
     def _emit_metric(self, sample: Sample, scorer: str, value: float) -> None:
         if self._metrics is not None:
             self._metrics.eval_score.labels(
-                route=sample.route, model=sample.model, provider=sample.provider, scorer=scorer
+                route=sample.route,
+                model=sample.model,
+                provider=sample.provider,
+                scorer=scorer,
+                sampled_for=sampled_for(sample.reasons),
             ).observe(value)
 
     def _emit_event(self, job: _Job, scores: dict[str, float]) -> None:

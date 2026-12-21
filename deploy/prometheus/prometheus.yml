@@ -17,6 +17,8 @@ global:
 rule_files:
   - "alerts.yml"
   - "slo.yml"
+  - "quality.yml"
+  - "quality_baselines.yml"
 
 alerting:
   alertmanagers:

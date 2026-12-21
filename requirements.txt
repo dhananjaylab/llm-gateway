@@ -42,3 +42,8 @@ sentencepiece>=0.2.2,<0.3
 # in requirements.txt. Pulls in onnxruntime and numpy transitively; no
 # GPU dependency.
 fastembed>=0.10,<0.11
+
+# Phase 11c-1: syntax-checks every PromQL expression in deploy/prometheus/quality.yml
+# (tests/unit/test_quality_rules.py). Test-only; the test skips if it is missing.
+# Syntax only -- semantics are checked by `promtool test rules` in CI.
+promql-parser>=0.12,<0.13

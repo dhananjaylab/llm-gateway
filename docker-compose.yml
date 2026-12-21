@@ -114,6 +114,8 @@ services:
       - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./deploy/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - ./deploy/prometheus/slo.yml:/etc/prometheus/slo.yml:ro
+      - ./deploy/prometheus/quality.yml:/etc/prometheus/quality.yml:ro
+      - ./deploy/prometheus/quality_baselines.yml:/etc/prometheus/quality_baselines.yml:ro
     ports:
       - "9090:9090"
     depends_on:

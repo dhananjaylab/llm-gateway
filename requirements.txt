@@ -33,7 +33,7 @@ respx>=0.23.1,<0.24
 fakeredis[lua,vectorset]>=2.38.0,<3
 tiktoken>=0.14,<0.15
 google-genai>=3.12,<3.13
-sentencepiece>=0.2.2,<0.3
+sentencepiece>=0.2.3,<0.3
 # Phase 9b: local, zero-cost, zero-credential embeddings for the semantic
 # cache layer (app/caching/embedding.py) -- ONNX Runtime CPU inference,
 # default model BAAI/bge-small-en-v1.5 (384-dim). Pin the exact current

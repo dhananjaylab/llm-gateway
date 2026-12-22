@@ -129,6 +129,7 @@ class GatewayMetrics:
     # -- Phase 11b: online quality scoring (flagged additions; scores only,
     # never content -- docs/PHASE11_KICKOFF_SCOPING.md E6) ------------------
     eval_score: Histogram
+    eval_scored_total: Counter
     eval_dropped_total: Counter
     eval_queue_depth: Gauge
 
@@ -278,9 +279,19 @@ def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
         eval_score=Histogram(
             "gen_ai_eval_score",
             "Online quality score in [0, 1] (1 = good) for a sampled response, per scorer "
-            "(Phase 11b). Observed only for teams that opted in; carries no content.",
-            ["route", "model", "provider", "scorer"],
+            "(Phase 11b). Observed only for teams that opted in; carries no content. "
+            "`sampled_for` (Phase 11c) is why the sample was taken -- base, fallback or "
+            "semantic_cache_hit -- so the boosted populations can be compared with `base` "
+            "instead of being mixed into it.",
+            ["route", "model", "provider", "scorer", "sampled_for"],
             buckets=_EVAL_SCORE_BUCKETS,
+            registry=registry,
+        ),
+        eval_scored_total=Counter(
+            "gen_ai_eval_scored_total",
+            "Samples that received at least one score (Phase 11c). Per team so a team whose scoring "
+            "silently stopped is detectable; the score histogram deliberately has no team label.",
+            ["team_id"],
             registry=registry,
         ),
         eval_dropped_total=Counter(

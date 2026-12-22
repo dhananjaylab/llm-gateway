@@ -151,7 +151,7 @@ def test_alertmanager_yaml_parses_and_every_route_receiver_exists():
 _DASHBOARDS_DIR = Path(__file__).resolve().parents[2] / "deploy" / "grafana" / "dashboards"
 
 
-@pytest.mark.parametrize("filename", ["operations.json", "business.json", "performance.json"])
+@pytest.mark.parametrize("filename", ["operations.json", "business.json", "performance.json", "quality.json"])
 def test_dashboard_json_is_valid_and_every_panel_metric_is_declared(filename, declared_metric_names):
     import json
 

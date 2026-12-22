@@ -1,0 +1,139 @@
+# promtool unit tests for deploy/prometheus/quality.yml (and quality_baselines.yml).
+# Run:  promtool test rules deploy/prometheus/tests/quality_test.yml
+# Series are scored-sample counters at 1-minute resolution over 7 hours, so the 6h
+# window is full at the evaluation time.
+rule_files:
+  - ../quality.yml
+  - ../quality_baselines.yml
+
+evaluation_interval: 1m
+
+tests:
+  # --- heuristic alert: format check failing 20% of the time (10 samples/min) -----
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_eval_score_count{route="openai:gpt-5.4",model="gpt-5.4",provider="openai",scorer="format",sampled_for="base"}'
+        values: "0+10x480"
+      - series: 'gen_ai_eval_score_bucket{route="openai:gpt-5.4",model="gpt-5.4",provider="openai",scorer="format",sampled_for="base",le="0.0"}'
+        values: "0+2x480"
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: QualityHeuristicBadRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: quality
+              route: "openai:gpt-5.4"
+              scorer: format
+              sampled_for: base
+            exp_annotations:
+              summary: "format bad-rate high on openai:gpt-5.4"
+              description: "The 95% lower bound of the fraction of sampled responses on route openai:gpt-5.4 failing the format check is above its threshold in both the 1h and 6h windows. Thresholds: gateway:quality_bad_threshold. These are heuristics that flag candidates, not verdicts: read a few real responses before acting."
+
+  # --- healthy: 1% bad, same volume -> no alert -----------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_eval_score_count{route="r",model="m",provider="p",scorer="format",sampled_for="base"}'
+        values: "0+10x480"
+      - series: 'gen_ai_eval_score_bucket{route="r",model="m",provider="p",scorer="format",sampled_for="base",le="0.0"}'
+        values: "0+0.1x480"
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: QualityHeuristicBadRateHigh
+        exp_alerts: []
+
+  # --- too few samples: 100% bad but only ~12 scored per hour -> no alert ---------
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_eval_score_count{route="r",model="m",provider="p",scorer="format",sampled_for="base"}'
+        values: "0+0.2x480"
+      - series: 'gen_ai_eval_score_bucket{route="r",model="m",provider="p",scorer="format",sampled_for="base",le="0.0"}'
+        values: "0+0.2x480"
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: QualityHeuristicBadRateHigh
+        exp_alerts: []
+
+  # --- judge: no baseline for the route -> never fires; with a baseline -> fires ---
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_eval_score_count{route="example:not-a-real-route",model="m",provider="p",scorer="judge",sampled_for="base"}'
+        values: "0+10x480"
+      - series: 'gen_ai_eval_score_bucket{route="example:not-a-real-route",model="m",provider="p",scorer="judge",sampled_for="base",le="0.25"}'
+        values: "0+5x480"
+      - series: 'gen_ai_eval_score_count{route="no-baseline",model="m",provider="p",scorer="judge",sampled_for="base"}'
+        values: "0+10x480"
+      - series: 'gen_ai_eval_score_bucket{route="no-baseline",model="m",provider="p",scorer="judge",sampled_for="base",le="0.25"}'
+        values: "0+5x480"
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: QualityJudgeBadRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: quality
+              route: "example:not-a-real-route"
+              scorer: judge
+              sampled_for: base
+            exp_annotations:
+              summary: "Judge bad-rate above baseline on example:not-a-real-route"
+              description: "The 95% lower bound of the share of sampled responses the LLM judge scored 0.25 or lower on route example:not-a-real-route is more than 10 points above its frozen baseline (gateway:quality_judge_bad_baseline) in both the 1h and 6h windows. NOTE: the judge is not calibrated against human labels until Phase 11c-2 is recorded, so treat this as a drift signal, not a measured quality rate."
+
+  # --- fallback gap: fallback 40% bad vs base 2% -------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_eval_score_count{route="r",model="m",provider="p",scorer="format",sampled_for="base"}'
+        values: "0+10x480"
+      - series: 'gen_ai_eval_score_bucket{route="r",model="m",provider="p",scorer="format",sampled_for="base",le="0.0"}'
+        values: "0+0.2x480"
+      - series: 'gen_ai_eval_score_count{route="r",model="m2",provider="q",scorer="format",sampled_for="fallback"}'
+        values: "0+5x480"
+      - series: 'gen_ai_eval_score_bucket{route="r",model="m2",provider="q",scorer="format",sampled_for="fallback",le="0.0"}'
+        values: "0+2x480"
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: QualityFallbackGap
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: quality
+              route: r
+              scorer: format
+              population: fallback
+            exp_annotations:
+              summary: "Fallback responses are worse on r (format)"
+              description: "Responses served by a fallback provider on route r fail the format check at least 5 points more often than responses served by the primary, 95% confidence (1h), and the 6h gap is also positive. Failover is working but its output is degraded; check which provider is serving and whether the fallback model is a fair substitute."
+
+  # --- pipeline: scoring stops while traffic continues ---------------------------
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_eval_scored_total{team_id="t"}'
+        values: "0+1x300 300x180"
+      - series: 'gen_ai_requests_total{team_id="t",provider="p",model="m",status="200"}'
+        values: "0+60x480"
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: EvalScoringStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: quality
+              team_id: t
+            exp_annotations:
+              summary: "Online scoring has stopped for team t"
+              description: "Team t was scored within the last 24h and still sends traffic, but nothing has been scored for the last hour. A quality alert that cannot fire because nothing is being measured looks identical to a healthy system, so this is the check on the checker. Look at gen_ai_eval_dropped_total{reason} and the gateway logs for the quality worker."
+
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_eval_queue_depth{}'
+        values: "90x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: EvalQueueSaturated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: quality
+            exp_annotations:
+              summary: "Eval queue is near its limit"
+              description: "The online-scoring queue has stayed at or above 80 entries (default capacity EVAL_QUEUE_MAX=100, keep this threshold at 80% of it) for ten minutes, so new samples will start being dropped as queue_full. Scoring is slower than sampling: lower eval_sample_rate for the busiest team via PATCH /admin/evals/config/{team}, or check for a slow judge."

@@ -1,0 +1,24 @@
+# Phase 11c-1: frozen per-route baselines for the judge bad-rate alert.
+#
+# EDIT BY HAND. Each entry is the bad-rate (share of sampled responses the judge
+# scores 0.25 or lower) you consider normal for that route. QualityJudgeBadRateHigh
+# fires when the 95% lower bound of the live bad-rate exceeds baseline + 0.10 in both
+# the 1h and 6h windows. A route with no entry here NEVER fires a judge alert; that
+# is deliberate (a made-up baseline is worse than none).
+#
+# HOW TO PICK ONE: let the route run for a representative week with eval sampling on,
+# read the observed bad-rate from GET /admin/evals or the Quality dashboard, round it
+# up a little, and write it here. Do not automate it: a baseline that follows the
+# data absorbs the drift it exists to catch. Re-freeze only after a deliberate model
+# or prompt change. The judge is uncalibrated until Phase 11c-2 is recorded.
+#
+# The one entry below is an inert example for a route that does not exist; it keeps
+# the file valid for promtool. Replace or add real entries following its shape.
+groups:
+  - name: llm-gateway-quality-baselines
+    interval: 60s
+    rules:
+      - record: gateway:quality_judge_bad_baseline
+        expr: vector(0.10)
+        labels:
+          route: "example:not-a-real-route"

@@ -1,0 +1,290 @@
+# Phase 11c-1: quality alerts on the Phase 11b online-scoring metrics.
+#
+# WHAT THIS WATCHES. gen_ai_eval_score{route,model,provider,scorer,sampled_for}
+# (a histogram, buckets 0 / .25 / .5 / .75 / 1) is a *sampled* measurement of
+# what the gateway returned. These rules turn it into a handful of low-noise
+# warnings. Nothing here pages: every alert is severity="warning" and falls
+# through to alertmanager's default receiver.
+#
+# STATISTICS (decided in Phase 11c, F2/F3/F5):
+#   * "bad" = score 0 for the binary heuristic scorers (the le="0.0" bucket) and
+#     score <= 0.25 for the judge (the le="0.25" bucket).
+#   * Alerts compare the Wilson 95% LOWER bound of the bad fraction against a
+#     threshold, never the raw rate, and need n >= 30 scored samples in the window.
+#     On a healthy system at a 5% threshold and n = 30, a raw "rate > 5%" rule
+#     false-alarms 17.5% of evaluations; the lower-bound rule 0.65%.
+#   * Each alert needs a 1h window AND a 6h window to agree (same idea as the
+#     multi-window burn-rate alerts in slo.yml).
+#   * Heuristic thresholds are absolute floors (constants block below). Judge
+#     alerts compare against a per-route baseline FROZEN by hand in
+#     quality_baselines.yml; a route with no baseline never fires a judge alert.
+#     A moving baseline would absorb the very drift being detected.
+#   * The judge is not calibrated against human labels until Phase 11c-2, so
+#     judge alerts say so in their description.
+#
+# EDITING THRESHOLDS. Every number is in the "constants" group or in an alert's
+# expr. If you change EVAL_QUEUE_MAX in the gateway, change the queue-depth
+# threshold in EvalQueueSaturated too (80% of the default 100). Prometheus rules
+# are static YAML and cannot read the app's settings.
+#
+# VERIFICATION. tests/unit/test_quality_rules.py checks structure, metric names,
+# and the Wilson arithmetic in Python, and syntax-parses every expression when
+# promql-parser is installed. `promtool check rules` and `promtool test rules
+# deploy/prometheus/tests/quality_test.yml` run in .github/workflows/
+# prometheus-rules.yml; the authoring sandbox could not run promtool, so that CI
+# job is the first real evaluation of these expressions.
+
+groups:
+  - name: llm-gateway-quality-constants
+    interval: 60s
+    rules:
+      - record: gateway:quality_bad_threshold
+        expr: vector(0.05)
+        labels:
+          scorer: format
+      - record: gateway:quality_bad_threshold
+        expr: vector(0.1)
+        labels:
+          scorer: truncation
+      - record: gateway:quality_bad_threshold
+        expr: vector(0.05)
+        labels:
+          scorer: json_validity
+      - record: gateway:quality_bad_threshold
+        expr: vector(0.15)
+        labels:
+          scorer: refusal
+
+  - name: llm-gateway-quality-recording
+    interval: 60s
+    rules:
+      - record: gateway:quality_eval_n:1h
+        expr: >-
+          sum by (route, scorer, sampled_for) (increase(gen_ai_eval_score_count[1h]))
+      - record: gateway:quality_eval_bad:1h
+        expr: >-
+          sum by (route, scorer, sampled_for)
+          (increase(gen_ai_eval_score_bucket{scorer=~"format|truncation|json_validity|refusal",
+          le="0.0"}[1h])) or sum by (route, scorer, sampled_for)
+          (increase(gen_ai_eval_score_bucket{scorer="judge", le="0.25"}[1h]))
+      - record: gateway:quality_bad_ratio:1h
+        expr: >-
+          clamp_max(gateway:quality_eval_bad:1h / gateway:quality_eval_n:1h, 1)
+      - record: gateway:quality_bad_wilson_lower:1h
+        expr: >-
+          clamp_min((gateway:quality_bad_ratio:1h + 3.8416/(2*gateway:quality_eval_n:1h) -
+          1.96*sqrt(gateway:quality_bad_ratio:1h*(1-gateway:quality_bad_ratio:1h)/gateway:quality_eval_n:1h
+          + 3.8416/(4*gateway:quality_eval_n:1h^2))) / (1 + 3.8416/gateway:quality_eval_n:1h), 0) and
+          gateway:quality_eval_n:1h >= 30
+      - record: gateway:quality_gap_lower:1h
+        expr: >-
+          ((sum without (sampled_for) (gateway:quality_bad_ratio:1h{sampled_for="fallback"})) - (sum
+          without (sampled_for) (gateway:quality_bad_ratio:1h{sampled_for="base"})) - 1.96 * sqrt((sum
+          without (sampled_for) (gateway:quality_bad_ratio:1h{sampled_for="fallback"})) * (1 - (sum
+          without (sampled_for) (gateway:quality_bad_ratio:1h{sampled_for="fallback"}))) / (sum without
+          (sampled_for) (gateway:quality_eval_n:1h{sampled_for="fallback"})) + (sum without (sampled_for)
+          (gateway:quality_bad_ratio:1h{sampled_for="base"})) * (1 - (sum without (sampled_for)
+          (gateway:quality_bad_ratio:1h{sampled_for="base"}))) / (sum without (sampled_for)
+          (gateway:quality_eval_n:1h{sampled_for="base"})))) and (sum without (sampled_for)
+          (gateway:quality_eval_n:1h{sampled_for="fallback"})) >= 30 and (sum without (sampled_for)
+          (gateway:quality_eval_n:1h{sampled_for="base"})) >= 30
+        labels:
+          population: fallback
+      - record: gateway:quality_gap_lower:1h
+        expr: >-
+          ((sum without (sampled_for) (gateway:quality_bad_ratio:1h{sampled_for="semantic_cache_hit"})) -
+          (sum without (sampled_for) (gateway:quality_bad_ratio:1h{sampled_for="base"})) - 1.96 *
+          sqrt((sum without (sampled_for)
+          (gateway:quality_bad_ratio:1h{sampled_for="semantic_cache_hit"})) * (1 - (sum without
+          (sampled_for) (gateway:quality_bad_ratio:1h{sampled_for="semantic_cache_hit"}))) / (sum without
+          (sampled_for) (gateway:quality_eval_n:1h{sampled_for="semantic_cache_hit"})) + (sum without
+          (sampled_for) (gateway:quality_bad_ratio:1h{sampled_for="base"})) * (1 - (sum without
+          (sampled_for) (gateway:quality_bad_ratio:1h{sampled_for="base"}))) / (sum without (sampled_for)
+          (gateway:quality_eval_n:1h{sampled_for="base"})))) and (sum without (sampled_for)
+          (gateway:quality_eval_n:1h{sampled_for="semantic_cache_hit"})) >= 30 and (sum without
+          (sampled_for) (gateway:quality_eval_n:1h{sampled_for="base"})) >= 30
+        labels:
+          population: semantic_cache_hit
+      - record: gateway:quality_eval_n:6h
+        expr: >-
+          sum by (route, scorer, sampled_for) (increase(gen_ai_eval_score_count[6h]))
+      - record: gateway:quality_eval_bad:6h
+        expr: >-
+          sum by (route, scorer, sampled_for)
+          (increase(gen_ai_eval_score_bucket{scorer=~"format|truncation|json_validity|refusal",
+          le="0.0"}[6h])) or sum by (route, scorer, sampled_for)
+          (increase(gen_ai_eval_score_bucket{scorer="judge", le="0.25"}[6h]))
+      - record: gateway:quality_bad_ratio:6h
+        expr: >-
+          clamp_max(gateway:quality_eval_bad:6h / gateway:quality_eval_n:6h, 1)
+      - record: gateway:quality_bad_wilson_lower:6h
+        expr: >-
+          clamp_min((gateway:quality_bad_ratio:6h + 3.8416/(2*gateway:quality_eval_n:6h) -
+          1.96*sqrt(gateway:quality_bad_ratio:6h*(1-gateway:quality_bad_ratio:6h)/gateway:quality_eval_n:6h
+          + 3.8416/(4*gateway:quality_eval_n:6h^2))) / (1 + 3.8416/gateway:quality_eval_n:6h), 0) and
+          gateway:quality_eval_n:6h >= 30
+      - record: gateway:quality_gap_lower:6h
+        expr: >-
+          ((sum without (sampled_for) (gateway:quality_bad_ratio:6h{sampled_for="fallback"})) - (sum
+          without (sampled_for) (gateway:quality_bad_ratio:6h{sampled_for="base"})) - 1.96 * sqrt((sum
+          without (sampled_for) (gateway:quality_bad_ratio:6h{sampled_for="fallback"})) * (1 - (sum
+          without (sampled_for) (gateway:quality_bad_ratio:6h{sampled_for="fallback"}))) / (sum without
+          (sampled_for) (gateway:quality_eval_n:6h{sampled_for="fallback"})) + (sum without (sampled_for)
+          (gateway:quality_bad_ratio:6h{sampled_for="base"})) * (1 - (sum without (sampled_for)
+          (gateway:quality_bad_ratio:6h{sampled_for="base"}))) / (sum without (sampled_for)
+          (gateway:quality_eval_n:6h{sampled_for="base"})))) and (sum without (sampled_for)
+          (gateway:quality_eval_n:6h{sampled_for="fallback"})) >= 30 and (sum without (sampled_for)
+          (gateway:quality_eval_n:6h{sampled_for="base"})) >= 30
+        labels:
+          population: fallback
+      - record: gateway:quality_gap_lower:6h
+        expr: >-
+          ((sum without (sampled_for) (gateway:quality_bad_ratio:6h{sampled_for="semantic_cache_hit"})) -
+          (sum without (sampled_for) (gateway:quality_bad_ratio:6h{sampled_for="base"})) - 1.96 *
+          sqrt((sum without (sampled_for)
+          (gateway:quality_bad_ratio:6h{sampled_for="semantic_cache_hit"})) * (1 - (sum without
+          (sampled_for) (gateway:quality_bad_ratio:6h{sampled_for="semantic_cache_hit"}))) / (sum without
+          (sampled_for) (gateway:quality_eval_n:6h{sampled_for="semantic_cache_hit"})) + (sum without
+          (sampled_for) (gateway:quality_bad_ratio:6h{sampled_for="base"})) * (1 - (sum without
+          (sampled_for) (gateway:quality_bad_ratio:6h{sampled_for="base"}))) / (sum without (sampled_for)
+          (gateway:quality_eval_n:6h{sampled_for="base"})))) and (sum without (sampled_for)
+          (gateway:quality_eval_n:6h{sampled_for="semantic_cache_hit"})) >= 30 and (sum without
+          (sampled_for) (gateway:quality_eval_n:6h{sampled_for="base"})) >= 30
+        labels:
+          population: semantic_cache_hit
+
+  - name: llm-gateway-quality-alerts
+    interval: 60s
+    rules:
+      - alert: QualityHeuristicBadRateHigh
+        expr: >-
+          (gateway:quality_bad_wilson_lower:1h{sampled_for="base", scorer!="judge"} > on (scorer)
+          group_left () gateway:quality_bad_threshold) and on (route, scorer, sampled_for)
+          (gateway:quality_bad_wilson_lower:6h{sampled_for="base", scorer!="judge"} > on (scorer)
+          group_left () gateway:quality_bad_threshold)
+        for: 10m
+        labels:
+          severity: warning
+          area: quality
+        annotations:
+          summary: "{{ $labels.scorer }} bad-rate high on {{ $labels.route }}"
+          description: >-
+            The 95% lower bound of the fraction of sampled responses on route {{ $labels.route }} failing
+            the {{ $labels.scorer }} check is above its threshold in both the 1h and 6h windows. Thresholds:
+            gateway:quality_bad_threshold. These are heuristics that flag candidates, not verdicts: read a
+            few real responses before acting.
+      - alert: QualityJudgeBadRateHigh
+        expr: >-
+          (gateway:quality_bad_wilson_lower:1h{sampled_for="base", scorer="judge"} > on (route) group_left
+          () (gateway:quality_judge_bad_baseline + 0.10)) and on (route, scorer, sampled_for)
+          (gateway:quality_bad_wilson_lower:6h{sampled_for="base", scorer="judge"} > on (route) group_left
+          () (gateway:quality_judge_bad_baseline + 0.10))
+        for: 10m
+        labels:
+          severity: warning
+          area: quality
+        annotations:
+          summary: "Judge bad-rate above baseline on {{ $labels.route }}"
+          description: >-
+            The 95% lower bound of the share of sampled responses the LLM judge scored 0.25 or lower on
+            route {{ $labels.route }} is more than 10 points above its frozen baseline
+            (gateway:quality_judge_bad_baseline) in both the 1h and 6h windows. NOTE: the judge is not
+            calibrated against human labels until Phase 11c-2 is recorded, so treat this as a drift signal,
+            not a measured quality rate.
+      - alert: QualityFallbackGap
+        expr: >-
+          (gateway:quality_gap_lower:1h{population="fallback"} > 0.05) and on (route, scorer)
+          (gateway:quality_gap_lower:6h{population="fallback"} > 0)
+        for: 10m
+        labels:
+          severity: warning
+          area: quality
+        annotations:
+          summary: "Fallback responses are worse on {{ $labels.route }} ({{ $labels.scorer }})"
+          description: >-
+            Responses served by a fallback provider on route {{ $labels.route }} fail the {{ $labels.scorer
+            }} check at least 5 points more often than responses served by the primary, 95% confidence (1h),
+            and the 6h gap is also positive. Failover is working but its output is degraded; check which
+            provider is serving and whether the fallback model is a fair substitute.
+      - alert: SemanticCacheQualityGap
+        expr: >-
+          (gateway:quality_gap_lower:1h{population="semantic_cache_hit", scorer="judge"} > 0.05) and on
+          (route, scorer) (gateway:quality_gap_lower:6h{population="semantic_cache_hit", scorer="judge"} >
+          0)
+        for: 10m
+        labels:
+          severity: warning
+          area: quality
+        annotations:
+          summary: "Semantic cache hits score worse than fresh responses on {{ $labels.route }}"
+          description: >-
+            Judge-scored semantic cache hits on route {{ $labels.route }} are bad at least 5 points more
+            often than fresh responses, 95% confidence (1h), and the 6h gap is positive. This suggests the
+            similarity threshold is too loose for this route (wrong answers served from cache). Run python
+            -m evals.cache_audit once Phase 11c-2 is available, or raise SEMANTIC_CACHE_THRESHOLD. The judge
+            is uncalibrated until Phase 11c-2.
+
+  - name: llm-gateway-quality-pipeline
+    interval: 60s
+    rules:
+      - alert: EvalScoringStalled
+        expr: >-
+          (increase(gen_ai_eval_scored_total[24h]) > 0) and (increase(gen_ai_eval_scored_total[1h]) == 0)
+          and on (team_id) (sum by (team_id) (rate(gen_ai_requests_total[1h])) > 0.01)
+        for: 15m
+        labels:
+          severity: warning
+          area: quality
+        annotations:
+          summary: "Online scoring has stopped for team {{ $labels.team_id }}"
+          description: >-
+            Team {{ $labels.team_id }} was scored within the last 24h and still sends traffic, but nothing
+            has been scored for the last hour. A quality alert that cannot fire because nothing is being
+            measured looks identical to a healthy system, so this is the check on the checker. Look at
+            gen_ai_eval_dropped_total{reason} and the gateway logs for the quality worker.
+      - alert: EvalDropRateHigh
+        expr: >-
+          sum(rate(gen_ai_eval_dropped_total{reason!~"rate_cap|judge_.*"}[30m])) /
+          (sum(rate(gen_ai_eval_dropped_total{reason!~"rate_cap|judge_.*"}[30m])) +
+          sum(rate(gen_ai_eval_scored_total[30m]))) > 0.2
+        for: 15m
+        labels:
+          severity: warning
+          area: quality
+        annotations:
+          summary: "More than 20% of eval samples are being dropped"
+          description: >-
+            Over the last 30 minutes more than a fifth of sampled responses were dropped before being
+            scored, for reasons other than the intentional rate cap and judge failures (see
+            gen_ai_eval_dropped_total{reason}: queue_full, worker_error, scorer_error, sink_error,
+            observe_error). Quality alerts are running on a thinner, possibly biased sample.
+      - alert: EvalJudgeUnavailable
+        expr: >-
+          sum(rate(gen_ai_eval_dropped_total{reason=~"judge_.*"}[30m])) /
+          (sum(rate(gen_ai_eval_dropped_total{reason=~"judge_.*"}[30m])) +
+          (sum(rate(gen_ai_eval_score_count{scorer="judge"}[30m])) or vector(0))) > 0.5
+        for: 15m
+        labels:
+          severity: warning
+          area: quality
+        annotations:
+          summary: "The eval judge is failing most calls"
+          description: >-
+            More than half of the judge calls over the last 30 minutes were dropped (judge_unavailable,
+            judge_bad_output or judge_error). Heuristic scoring is unaffected, but judge-based quality
+            alerts and the semantic-cache quality check are blind. If the cause is the system-eval team's
+            budget, TeamBudgetExhausted will also be firing for it.
+      - alert: EvalQueueSaturated
+        expr: >-
+          min_over_time(gen_ai_eval_queue_depth[10m]) >= 80
+        for: 0m
+        labels:
+          severity: warning
+          area: quality
+        annotations:
+          summary: "Eval queue is near its limit"
+          description: >-
+            The online-scoring queue has stayed at or above 80 entries (default capacity EVAL_QUEUE_MAX=100,
+            keep this threshold at 80% of it) for ten minutes, so new samples will start being dropped as
+            queue_full. Scoring is slower than sampling: lower eval_sample_rate for the busiest team via
+            PATCH /admin/evals/config/{team}, or check for a slow judge.

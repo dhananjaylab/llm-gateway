@@ -9,7 +9,7 @@ opentelemetry-sdk>=1.46.1,<1.47
 opentelemetry-exporter-otlp-proto-http>=1.46.2,<1.47
 opentelemetry-instrumentation-fastapi>=0.67b1,<0.68
 prometheus-client>=0.27,<0.28
-pytest>=9.1.1,<10
+pytest>=9.2.0,<10
 pytest-asyncio>=1.5,<1.6
 respx>=0.23.1,<0.24
 # Phase 9b: the `vectorset` extra is REQUIRED, not optional, to exercise

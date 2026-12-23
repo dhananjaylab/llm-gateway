@@ -77,7 +77,7 @@ tests:
               sampled_for: base
             exp_annotations:
               summary: "Judge bad-rate above baseline on example:not-a-real-route"
-              description: "The 95% lower bound of the share of sampled responses the LLM judge scored 0.25 or lower on route example:not-a-real-route is more than 10 points above its frozen baseline (gateway:quality_judge_bad_baseline) in both the 1h and 6h windows. NOTE: the judge is not calibrated against human labels until Phase 11c-2 is recorded, so treat this as a drift signal, not a measured quality rate."
+              description: "The 95% lower bound of the share of sampled responses the LLM judge scored 0.25 or lower on route example:not-a-real-route is more than 10 points above its frozen baseline (gateway:quality_judge_bad_baseline) in both the 1h and 6h windows. NOTE: unless gen_ai_eval_judge_calibrated is 1, the judge has not been calibrated against human labels for the deployed model and rubric (python -m evals.calibrate run --record), so treat this as a drift signal, not a measured quality rate."
 
   # --- fallback gap: fallback 40% bad vs base 2% -------------------------------
   - interval: 1m
@@ -137,3 +137,33 @@ tests:
             exp_annotations:
               summary: "Eval queue is near its limit"
               description: "The online-scoring queue has stayed at or above 80 entries (default capacity EVAL_QUEUE_MAX=100, keep this threshold at 80% of it) for ten minutes, so new samples will start being dropped as queue_full. Scoring is slower than sampling: lower eval_sample_rate for the busiest team via PATCH /admin/evals/config/{team}, or check for a slow judge."
+
+  # --- judge scoring but no calibration recorded (gauge is 0) --------------------
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_eval_score_count{route="r",model="m",provider="p",scorer="judge",sampled_for="base"}'
+        values: "0+5x240"
+      - series: 'gen_ai_eval_judge_calibrated{}'
+        values: "0x240"
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: JudgeUncalibrated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: quality
+            exp_annotations:
+              summary: "The eval judge is scoring but is not calibrated"
+              description: "The LLM judge is producing scores, but no usable calibration is recorded for the deployed judge model and rubric (none recorded, a trend_only / not_usable verdict, or the model or rubric changed since). Judge-based alerts are drift signals only and the corrected bad-rate in GET /admin/evals is unavailable. Run python -m evals.calibrate run --labels <file> --record against labelled examples; see docs/phase11c/PHASE11C-2_IMPLEMENTATION_GUIDE.md."
+
+  # --- the same, but calibrated (gauge is 1): silent ------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_eval_score_count{route="r",model="m",provider="p",scorer="judge",sampled_for="base"}'
+        values: "0+5x240"
+      - series: 'gen_ai_eval_judge_calibrated{}'
+        values: "1x240"
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: JudgeUncalibrated
+        exp_alerts: []

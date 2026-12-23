@@ -219,3 +219,40 @@ async def test_real_model_through_real_redis_end_to_end(redis_client, cleanup, s
 
     unrelated = await provider.embed("Give me a recipe for banana bread")
     assert await cache.get(scope=scope, vector=unrelated) is None
+
+
+async def test_redis_similarity_score_is_the_zero_to_one_cosine_scale_the_cache_audit_assumes(
+    redis_client, cleanup, scope
+):
+    """Phase 11c-2: evals.cache_audit's default `--scale redis` assumes the VSIM score is
+    (1 + cosine) / 2, so a threshold it proposes means the same thing in the live cache. Two
+    unit vectors with cosine 0.6 must therefore score about 0.8 (not 0.6). If this fails, the
+    audit's default scale is wrong: fix `to_scale` in evals/cache_audit.py before trusting a proposal."""
+    from evals.cache_audit import cosine, to_scale
+
+    stored, query = [1.0, 0.0, 0.0, 0.0], [0.6, 0.8, 0.0, 0.0]
+    cache = _semantic(redis_client, similarity_threshold=0.0)
+    await cache.set(scope=scope, vector=stored, payload=_payload())
+    hit = await cache.get(scope=scope, vector=query)
+    assert hit is not None
+    _, score = hit
+    assert score == pytest.approx(to_scale(cosine(stored, query), "redis"), abs=2e-2)  # Q8 quantisation
+
+
+@pytest.mark.skipif(not _fastembed_reachable(), reason="FastEmbed model weights unreachable (Hugging Face)")
+async def test_cache_audit_with_the_real_embedder_separates_paraphrases_from_hard_negatives(capsys):
+    """Phase 11c-2: runs evals.cache_audit's pipeline on the synthetic seed pairs with the REAL
+    embedder. It does not assert a threshold (that is data-dependent); it asserts the embedder
+    ranks paraphrases above look-alike negatives on average, and prints the report (`-s`)."""
+    from pathlib import Path
+
+    from evals import cache_audit as ca
+
+    pairs = ca.load_pairs(Path(__file__).resolve().parents[2] / "evals" / "data" / "cache_pairs_seed.jsonl")
+    sims = await ca.similarities(pairs, ca.make_embedder("fastembed"), scale="redis")
+    same = [s for p, s in zip(pairs, sims, strict=True) if p["same"]]
+    diff = [s for p, s in zip(pairs, sims, strict=True) if not p["same"]]
+    assert sum(same) / len(same) > sum(diff) / len(diff)
+    report = ca.analyze(pairs, sims)
+    with capsys.disabled():
+        print("\n" + ca.render(report, embedder="fastembed", scale="redis"))

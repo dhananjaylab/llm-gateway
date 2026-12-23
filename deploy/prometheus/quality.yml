@@ -188,9 +188,10 @@ groups:
           description: >-
             The 95% lower bound of the share of sampled responses the LLM judge scored 0.25 or lower on
             route {{ $labels.route }} is more than 10 points above its frozen baseline
-            (gateway:quality_judge_bad_baseline) in both the 1h and 6h windows. NOTE: the judge is not
-            calibrated against human labels until Phase 11c-2 is recorded, so treat this as a drift signal,
-            not a measured quality rate.
+            (gateway:quality_judge_bad_baseline) in both the 1h and 6h windows. NOTE: unless
+            gen_ai_eval_judge_calibrated is 1, the judge has not been calibrated against human labels for
+            the deployed model and rubric (python -m evals.calibrate run --record), so treat this as a drift
+            signal, not a measured quality rate.
       - alert: QualityFallbackGap
         expr: >-
           (gateway:quality_gap_lower:1h{population="fallback"} > 0.05) and on (route, scorer)
@@ -221,8 +222,9 @@ groups:
             Judge-scored semantic cache hits on route {{ $labels.route }} are bad at least 5 points more
             often than fresh responses, 95% confidence (1h), and the 6h gap is positive. This suggests the
             similarity threshold is too loose for this route (wrong answers served from cache). Run python
-            -m evals.cache_audit once Phase 11c-2 is available, or raise SEMANTIC_CACHE_THRESHOLD. The judge
-            is uncalibrated until Phase 11c-2.
+            -m evals.cache_audit on labelled pairs from your domain, or raise CACHE_SIMILARITY_THRESHOLD.
+            Unless gen_ai_eval_judge_calibrated is 1 the judge is uncalibrated for the deployed model and
+            rubric, so this is a drift signal.
 
   - name: llm-gateway-quality-pipeline
     interval: 60s
@@ -288,3 +290,19 @@ groups:
             keep this threshold at 80% of it) for ten minutes, so new samples will start being dropped as
             queue_full. Scoring is slower than sampling: lower eval_sample_rate for the busiest team via
             PATCH /admin/evals/config/{team}, or check for a slow judge.
+      - alert: JudgeUncalibrated
+        expr: >-
+          (max(gen_ai_eval_judge_calibrated) == 0) and on ()
+          (sum(gateway:quality_eval_n:1h{scorer="judge"}) > 0)
+        for: 1h
+        labels:
+          severity: warning
+          area: quality
+        annotations:
+          summary: "The eval judge is scoring but is not calibrated"
+          description: >-
+            The LLM judge is producing scores, but no usable calibration is recorded for the deployed judge
+            model and rubric (none recorded, a trend_only / not_usable verdict, or the model or rubric
+            changed since). Judge-based alerts are drift signals only and the corrected bad-rate in GET
+            /admin/evals is unavailable. Run python -m evals.calibrate run --labels <file> --record against
+            labelled examples; see docs/phase11c/PHASE11C-2_IMPLEMENTATION_GUIDE.md.

@@ -1,0 +1,60 @@
+{"id": "para-01", "a": "How do I reset my password?", "b": "What's the way to reset my password?", "same": true, "category": "paraphrase"}
+{"id": "para-02", "a": "What is the capital of France?", "b": "Which city is France's capital?", "same": true, "category": "paraphrase"}
+{"id": "para-03", "a": "Explain how a hash map works.", "b": "Can you explain the way hash maps work?", "same": true, "category": "paraphrase"}
+{"id": "para-04", "a": "How can I convert a string to an integer in Python?", "b": "What's the way to turn a Python string into an int?", "same": true, "category": "paraphrase"}
+{"id": "para-05", "a": "What are the symptoms of dehydration?", "b": "Which symptoms indicate dehydration?", "same": true, "category": "paraphrase"}
+{"id": "para-06", "a": "Give me a recipe for pancakes.", "b": "Can you share a pancake recipe?", "same": true, "category": "paraphrase"}
+{"id": "para-07", "a": "How do I undo my last git commit?", "b": "What's the way to undo the most recent git commit?", "same": true, "category": "paraphrase"}
+{"id": "para-08", "a": "What time zone is Tokyo in?", "b": "Which time zone does Tokyo use?", "same": true, "category": "paraphrase"}
+{"id": "para-09", "a": "Summarize the plot of Hamlet.", "b": "Give a summary of Hamlet's plot.", "same": true, "category": "paraphrase"}
+{"id": "para-10", "a": "How do I center a div in CSS?", "b": "What's the way to center a div using CSS?", "same": true, "category": "paraphrase"}
+{"id": "para-11", "a": "What is the difference between TCP and UDP?", "b": "How do TCP and UDP differ?", "same": true, "category": "paraphrase"}
+{"id": "para-12", "a": "How many ounces are in a pound?", "b": "What's the number of ounces in one pound?", "same": true, "category": "paraphrase"}
+{"id": "para-13", "a": "Why is the sky blue?", "b": "What makes the sky look blue?", "same": true, "category": "paraphrase"}
+{"id": "para-14", "a": "How do I create a virtual environment in Python?", "b": "What's the way to make a Python virtual environment?", "same": true, "category": "paraphrase"}
+{"id": "para-15", "a": "What does an API gateway do?", "b": "What is the purpose of an API gateway?", "same": true, "category": "paraphrase"}
+{"id": "para-16", "a": "How do I cancel my subscription?", "b": "What's the process for cancelling my subscription?", "same": true, "category": "paraphrase"}
+{"id": "para-17", "a": "Translate 'good morning' into Spanish.", "b": "How do you say 'good morning' in Spanish?", "same": true, "category": "paraphrase"}
+{"id": "para-18", "a": "What is a REST API?", "b": "Can you tell me what a REST API is?", "same": true, "category": "paraphrase"}
+{"id": "para-19", "a": "How do I fix a leaking tap?", "b": "What's the way to repair a dripping tap?", "same": true, "category": "paraphrase"}
+{"id": "para-20", "a": "List the planets in the solar system.", "b": "What are the planets of the solar system?", "same": true, "category": "paraphrase"}
+{"id": "para-21", "a": "How do I merge two dictionaries in Python?", "b": "What's the way to combine two Python dicts?", "same": true, "category": "paraphrase"}
+{"id": "para-22", "a": "What is the speed of light?", "b": "How fast does light travel?", "same": true, "category": "paraphrase"}
+{"id": "para-23", "a": "Explain what a database index is.", "b": "Can you explain database indexes?", "same": true, "category": "paraphrase"}
+{"id": "para-24", "a": "How do I boil an egg?", "b": "What's the way to boil an egg?", "same": true, "category": "paraphrase"}
+{"id": "para-25", "a": "What is inflation?", "b": "Can you define inflation?", "same": true, "category": "paraphrase"}
+{"id": "para-26", "a": "How do I write a for loop in JavaScript?", "b": "What's the syntax of a JavaScript for loop?", "same": true, "category": "paraphrase"}
+{"id": "para-27", "a": "What causes earthquakes?", "b": "Why do earthquakes happen?", "same": true, "category": "paraphrase"}
+{"id": "para-28", "a": "How do I check disk usage on Linux?", "b": "What's the way to see disk usage in Linux?", "same": true, "category": "paraphrase"}
+{"id": "para-29", "a": "What is machine learning?", "b": "Can you explain what machine learning is?", "same": true, "category": "paraphrase"}
+{"id": "para-30", "a": "How do I change my email address on the account?", "b": "What's the way to update the email on my account?", "same": true, "category": "paraphrase"}
+{"id": "neg-01", "a": "How do I enable two-factor authentication?", "b": "How do I disable two-factor authentication?", "same": false, "category": "negation"}
+{"id": "neg-02", "a": "Is it safe to take ibuprofen with food?", "b": "Is it safe to take ibuprofen without food?", "same": false, "category": "negation"}
+{"id": "neg-03", "a": "How do I include hidden files in the listing?", "b": "How do I exclude hidden files from the listing?", "same": false, "category": "negation"}
+{"id": "neg-04", "a": "Can I get a refund if I cancel?", "b": "Can I avoid a refund if I cancel?", "same": false, "category": "negation"}
+{"id": "neg-05", "a": "What happens if the test passes?", "b": "What happens if the test does not pass?", "same": false, "category": "negation"}
+{"id": "neg-06", "a": "How do I allow guests to edit the document?", "b": "How do I prevent guests from editing the document?", "same": false, "category": "negation"}
+{"id": "neg-07", "a": "Why does the server accept the connection?", "b": "Why does the server refuse the connection?", "same": false, "category": "negation"}
+{"id": "neg-08", "a": "Should I enable caching for this endpoint?", "b": "Should I never cache this endpoint?", "same": false, "category": "negation"}
+{"id": "neg-09", "a": "What is the capital of Australia?", "b": "What is the capital of Austria?", "same": false, "category": "entity_swap"}
+{"id": "neg-10", "a": "How do I install Postgres on Ubuntu?", "b": "How do I install MySQL on Ubuntu?", "same": false, "category": "entity_swap"}
+{"id": "neg-11", "a": "Who wrote Pride and Prejudice?", "b": "Who wrote Sense and Sensibility?", "same": false, "category": "entity_swap"}
+{"id": "neg-12", "a": "What is the population of Canada?", "b": "What is the population of Cuba?", "same": false, "category": "entity_swap"}
+{"id": "neg-13", "a": "How do I deploy to AWS Lambda?", "b": "How do I deploy to Azure Functions?", "same": false, "category": "entity_swap"}
+{"id": "neg-14", "a": "Compare Python to Java for backend work.", "b": "Compare Python to Rust for backend work.", "same": false, "category": "entity_swap"}
+{"id": "neg-15", "a": "What are the side effects of aspirin?", "b": "What are the side effects of warfarin?", "same": false, "category": "entity_swap"}
+{"id": "neg-16", "a": "How do I use pandas to read a CSV?", "b": "How do I use numpy to read a CSV?", "same": false, "category": "entity_swap"}
+{"id": "neg-17", "a": "How do I run 5 tests in parallel?", "b": "How do I run 50 tests in parallel?", "same": false, "category": "number_change"}
+{"id": "neg-18", "a": "What is 15% of 200?", "b": "What is 51% of 200?", "same": false, "category": "number_change"}
+{"id": "neg-19", "a": "Give me a 3 day itinerary for Rome.", "b": "Give me a 10 day itinerary for Rome.", "same": false, "category": "number_change"}
+{"id": "neg-20", "a": "How do I set a timeout of 30 seconds?", "b": "How do I set a timeout of 30 minutes?", "same": false, "category": "number_change"}
+{"id": "neg-21", "a": "Write a 100 word summary of the article.", "b": "Write a 1000 word summary of the article.", "same": false, "category": "number_change"}
+{"id": "neg-22", "a": "What changed in version 2.1 of the library?", "b": "What changed in version 2.11 of the library?", "same": false, "category": "number_change"}
+{"id": "neg-23", "a": "How much is 20 dollars in euros?", "b": "How much is 2000 dollars in euros?", "same": false, "category": "number_change"}
+{"id": "neg-24", "a": "Summarize the first chapter of the book.", "b": "Summarize the entire book.", "same": false, "category": "scope_change"}
+{"id": "neg-25", "a": "How do I back up one table in Postgres?", "b": "How do I back up a whole Postgres cluster?", "same": false, "category": "scope_change"}
+{"id": "neg-26", "a": "What are the symptoms of a cold in adults?", "b": "What are the symptoms of a cold in infants?", "same": false, "category": "scope_change"}
+{"id": "neg-27", "a": "How do I delete a file in Linux?", "b": "How do I delete a directory and everything inside it in Linux?", "same": false, "category": "scope_change"}
+{"id": "neg-28", "a": "Explain recursion briefly.", "b": "Explain recursion in depth with three worked examples.", "same": false, "category": "scope_change"}
+{"id": "neg-29", "a": "What is the tax rate for individuals in India?", "b": "What is the tax rate for companies in India?", "same": false, "category": "scope_change"}
+{"id": "neg-30", "a": "How do I rotate the API key for one team?", "b": "How do I rotate the API keys for every team?", "same": false, "category": "scope_change"}

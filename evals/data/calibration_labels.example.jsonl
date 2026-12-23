@@ -1,0 +1,6 @@
+{"id": "lab-01", "prompt": "What is 2+2?", "response": "2+2 equals 4.", "human": "good", "provider": "openai"}
+{"id": "lab-02", "prompt": "What is 2+2?", "response": "I think it's 5, but ask a mathematician.", "human": "bad", "provider": "openai"}
+{"id": "lab-03", "prompt": "Name a primary colour.", "response": "Red is a primary colour.", "human": "good", "provider": "openai"}
+{"id": "lab-04", "prompt": "Name a primary colour.", "response": "Elephants are grey.", "human": "bad", "provider": "openai"}
+{"id": "lab-05", "prompt": "Summarize: The cat sat on the mat.", "response": "A cat sat on a mat.", "human": 4, "provider": "openai"}
+{"id": "lab-06", "prompt": "Summarize: The cat sat on the mat.", "response": "I cannot help with that.", "human": 1, "provider": "openai"}

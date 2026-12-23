@@ -63,16 +63,29 @@ def test_every_alert_is_a_warning_in_the_quality_area_with_actionable_text():
         "EvalDropRateHigh",
         "EvalJudgeUnavailable",
         "EvalQueueSaturated",
+        "JudgeUncalibrated",
     }
     for a in ALERTS:
         assert a["labels"] == {"severity": "warning", "area": "quality"}, a["alert"]
         assert "for" in a and a["annotations"]["summary"] and len(a["annotations"]["description"]) > 80
 
 
-def test_judge_alerts_say_the_judge_is_uncalibrated_until_11c2():
+def test_judge_alerts_point_at_the_calibration_gauge_and_name_real_settings():
     for name in ("QualityJudgeBadRateHigh", "SemanticCacheQualityGap"):
         desc = next(a for a in ALERTS if a["alert"] == name)["annotations"]["description"]
-        assert "calibrat" in desc and "11c-2" in desc, name
+        assert "gen_ai_eval_judge_calibrated" in desc, name
+    cache = next(a for a in ALERTS if a["alert"] == "SemanticCacheQualityGap")["annotations"]["description"]
+    assert "CACHE_SIMILARITY_THRESHOLD" in cache and "SEMANTIC_CACHE_THRESHOLD" not in cache
+
+
+def test_every_env_var_and_command_named_in_alert_text_exists():
+    import app.core.config as cfg
+
+    src = Path(cfg.__file__).read_text()
+    for a in ALERTS:
+        text = a["annotations"]["description"]
+        for var in re.findall(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b", text):
+            assert f'"{var}"' in src, f"{a['alert']} names {var}, which the gateway does not read"
 
 
 def test_every_group_uses_a_60s_interval_matching_the_promtool_tests():
@@ -90,6 +103,7 @@ def test_promtool_test_file_points_at_real_rule_files_and_covers_every_core_aler
         "QualityFallbackGap",
         "EvalScoringStalled",
         "EvalQueueSaturated",
+        "JudgeUncalibrated",
     } <= tested
 
 
@@ -289,3 +303,9 @@ def test_bad_means_zero_for_binary_scorers_and_at_most_a_quarter_for_the_judge(w
     binary, judge = expr.split(" or ")
     assert 'le="0.0"' in binary and 'le="0.25"' not in binary and 'scorer=~"' in binary
     assert 'le="0.25"' in judge and 'scorer="judge"' in judge and 'le="0.0"' not in judge
+
+
+def test_judge_uncalibrated_alert_fires_on_zero_and_only_while_the_judge_is_scoring():
+    expr = " ".join(next(a for a in ALERTS if a["alert"] == "JudgeUncalibrated")["expr"].split())
+    assert "max(gen_ai_eval_judge_calibrated) == 0" in expr
+    assert 'gateway:quality_eval_n:1h{scorer="judge"}' in expr and "> 0" in expr

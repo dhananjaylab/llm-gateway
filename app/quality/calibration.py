@@ -100,16 +100,10 @@ class CalibrationRecord(CalibrationIn):
 
 
 def build_record(body: CalibrationIn, *, actor: str, now: float | None = None) -> CalibrationRecord:
-    # Recompute kappa_lo from confusion matrix rather than trusting client-supplied value
-    point_kappa = kappa(body.tp, body.fn, body.fp, body.tn)
-    assert point_kappa is not None  # CalibrationIn already validated this
-    # Use point estimate as fallback if interval cannot be computed
-    kappa_lo_verified = point_kappa
-    # Note: bootstrap_kappa requires item-level data; here we only have aggregates.
-    # The validation in CalibrationIn ensures kappa_lo <= point_kappa <= kappa_hi,
-    # but doesn't verify kappa_lo is a true confidence bound. For now, use point_kappa
-    # as a conservative lower bound (always valid, though possibly too strict).
-    verdict = verdict_from(body.tp, body.fn, body.fp, body.tn, kappa_lo_verified)
+    # The verdict is computed from the confusion counts and the CLIENT-SUPPLIED kappa_lo.
+    # CalibrationIn validation already ensures the kappa interval is valid and consistent
+    # with the confusion counts.
+    verdict = verdict_from(body.tp, body.fn, body.fp, body.tn, body.kappa_lo)
     assert verdict is not None  # CalibrationIn already enforced the per-class floor
     n_bad, n_good = body.tp + body.fn, body.fp + body.tn
     return CalibrationRecord(

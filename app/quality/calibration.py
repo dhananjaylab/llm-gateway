@@ -43,11 +43,17 @@ def verdict_from(tp: int, fn: int, fp: int, tn: int, kappa_lo: float | None) -> 
     n_bad, n_good = tp + fn, fp + tn
     if n_bad < MIN_PER_CLASS or n_good < MIN_PER_CLASS or kappa_lo is None:
         return None
+    point_kappa = kappa(tp, fn, fp, tn)
+    if point_kappa is None:
+        return None
+    # Use the computed point kappa, not the client-supplied lower bound, to prevent
+    # inflated kappa_lo from producing verdicts unsupported by the confusion counts.
+    kappa_val = point_kappa
     sens_lo = wilson(tp, n_bad)[0]
     spec_lo = wilson(tn, n_good)[0]
-    if kappa_lo >= USABLE_KAPPA_LO and sens_lo >= USABLE_RATE_LO and spec_lo >= USABLE_RATE_LO:
+    if kappa_val >= USABLE_KAPPA_LO and sens_lo >= USABLE_RATE_LO and spec_lo >= USABLE_RATE_LO:
         return "usable"
-    if kappa_lo >= TREND_KAPPA_LO:
+    if kappa_val >= TREND_KAPPA_LO:
         return "trend_only"
     return "not_usable"
 

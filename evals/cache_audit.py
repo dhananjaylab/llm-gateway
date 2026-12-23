@@ -16,7 +16,7 @@ precision meets `--target-precision` at your assumed duplicate rate, labels it "
 the WORST-CASE precision (upper confidence bound on the false-positive rate) also meets the target,
 and warns when the configured threshold is lower. Be aware how demanding that is: at a 10%
 duplicate rate a 99% precision target needs a false-positive rate near 0.1%, and zero false
-positives among N different-answer pairs only shows the rate is below about 3/N (rule of three).
+positives among N different-answer pairs: the report uses the Wilson 95% upper bound.
 The report prints how many different-answer pairs it would take to support your target.
 
 SIMILARITY SCALE. The gateway compares Redis's VSIM score to the threshold. `--scale redis`
@@ -224,11 +224,25 @@ def analyze(
 
 def negatives_needed(target: float, duplicate_rate: float, *, recall: float | None) -> int | None:
     """Different-answer pairs needed before zero false positives would SUPPORT the target
-    (rule of three: 0 of N means FPR is plausibly up to ~3/N). None if recall is unknown or 0."""
+    (Wilson 95% upper bound: 0 of N means FPR is below wilson(0, N)[1]).
+    None if recall is unknown or 0."""
     if not recall:
         return None
     fpr_max = recall * duplicate_rate * (1 - target) / (target * (1 - duplicate_rate))
-    return math.ceil(3.0 / fpr_max)
+    if fpr_max <= 0:
+        return None
+
+    high = 1
+    while wilson(0, high)[1] > fpr_max:
+        high *= 2
+    low = 0
+    while low < high:
+        mid = (low + high) // 2
+        if wilson(0, mid)[1] <= fpr_max:
+            high = mid
+        else:
+            low = mid + 1
+    return low
 
 
 def _warnings(pos, neg, cur, proposed) -> list[str]:

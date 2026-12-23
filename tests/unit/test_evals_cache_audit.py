@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 import random
 from collections import Counter
 from pathlib import Path
@@ -133,7 +132,10 @@ def test_evidence_is_weak_with_few_negatives_and_the_report_says_how_many_it_wou
     r = ca.analyze(pairs, sims, target_precision=0.99, duplicate_rate=0.1)
     assert r["evidence"] == "weak"
     needed = r["negatives_needed_for_target"]
-    assert needed > 1000 and needed == math.ceil(3 / (r["proposed"]["recall"] * 0.1 * 0.01 / (0.99 * 0.9)))
+    fpr_max = r["proposed"]["recall"] * 0.1 * 0.01 / (0.99 * 0.9)
+    assert needed is not None
+    assert ca.wilson(0, needed - 1)[1] > fpr_max
+    assert ca.wilson(0, needed)[1] <= fpr_max
     assert any("only 29 different-answer pairs" in w for w in r["warnings"])
     assert "evidence: weak" in ca.render(r, embedder="fastembed", scale="redis")
 

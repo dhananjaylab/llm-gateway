@@ -166,7 +166,12 @@ def _calibration_status(request: Request, record) -> str:
 
 
 async def _judge_bad_rate(request: Request, entries: list[EvalEntry]) -> CorrectedBadRate | None:
-    judged = [e.scores["judge"] for e in entries if "judge" in e.scores]
+    from app.core.config import get_gateway_settings
+
+    deployed_judge_model = get_gateway_settings().eval_judge_model
+    judged = [
+        e.scores["judge"] for e in entries if "judge" in e.scores and e.judge_model == deployed_judge_model
+    ]
     if not judged:
         return None
     n = len(judged)

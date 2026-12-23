@@ -21,7 +21,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.quality.stats import wilson
+from app.quality.stats import kappa, wilson
 
 logger = logging.getLogger("gateway.quality.calibration")
 
@@ -79,6 +79,13 @@ class CalibrationIn(BaseModel):
             )
         if not -1.0 <= self.kappa_lo <= self.kappa_hi <= 1.0:
             raise ValueError("kappa interval must satisfy -1 <= lo <= hi <= 1")
+        point_kappa = kappa(self.tp, self.fn, self.fp, self.tn)
+        if point_kappa is None:
+            raise ValueError("kappa cannot be computed consistently from the confusion counts")
+        if self.kappa is not None and abs(self.kappa - point_kappa) > 1e-9:
+            raise ValueError("kappa must agree with the submitted confusion counts")
+        if not self.kappa_lo <= point_kappa <= self.kappa_hi:
+            raise ValueError("kappa interval must contain the kappa computed from the confusion counts")
         return self
 
 

@@ -67,7 +67,7 @@ def test_verdict_is_refused_below_the_per_class_floor_or_without_a_kappa():
 
 
 def test_the_record_ignores_any_client_supplied_verdict():
-    rec = build_record(CalibrationIn(**body(kappa_lo=0.2, kappa_hi=0.5, verdict="usable")), actor="a")
+    rec = build_record(CalibrationIn(**body(kappa_lo=0.2, kappa_hi=0.9, verdict="usable")), actor="a")
     assert rec.verdict == "not_usable"
     assert "verdict" not in CalibrationIn.model_fields
 
@@ -80,6 +80,8 @@ def test_validation_rejects_other_cutoffs_small_classes_and_bad_intervals():
         body(kappa_lo=0.9, kappa_hi=0.5),
         body(kappa_lo=-2.0),
         body(tp=-1),
+        body(kappa=0.1),
+        body(kappa_lo=0.85, kappa_hi=0.95),
     ):
         with pytest.raises(ValidationError):
             CalibrationIn(**bad)
@@ -229,6 +231,7 @@ async def _seed_scores(redis, n_bad: int, n_good: int) -> None:
                 "model": "gpt",
                 "reasons": "base",
                 "scores": json.dumps({"format": 1.0, "judge": 0.0 if i < n_bad else 1.0}),
+                "judge_model": "tier-2-fast",
             },
         )
 
@@ -237,6 +240,30 @@ async def test_evals_view_has_no_judge_rate_without_judge_scores(fake_redis):
     app = create_app(redis_client=fake_redis)
     async with running_app_client(app) as c:
         assert (await c.get("/admin/evals", headers=ADMIN)).json()["judge_bad_rate"] is None
+
+
+async def test_evals_view_excludes_scores_from_another_judge_model(fake_redis):
+    await _seed_scores(fake_redis, 30, 70)
+    for i in range(100):
+        await fake_redis.xadd(
+            STREAM_KEY,
+            {
+                "ts": str(time.time()),
+                "team_id": "old-model",
+                "response_id": f"old{i}",
+                "route": "tier-1-smart",
+                "provider": "openai",
+                "model": "gpt",
+                "reasons": "base",
+                "scores": json.dumps({"judge": 0.0}),
+                "judge_model": "old-model",
+            },
+        )
+    app = create_app(redis_client=fake_redis)
+    async with running_app_client(app) as c:
+        v = (await c.get("/admin/evals?limit=1000", headers=ADMIN)).json()["judge_bad_rate"]
+    assert v["n_judge_scored"] == 100
+    assert v["observed"] == pytest.approx(0.30)
 
 
 async def test_evals_view_reports_observed_only_until_a_calibration_matches(fake_redis):
@@ -267,10 +294,10 @@ async def test_evals_view_refuses_to_correct_a_near_chance_judge(fake_redis):
     await _seed_scores(fake_redis, 30, 170)
     app = create_app(redis_client=fake_redis)
     async with running_app_client(app) as c:
-        chance = body(tp=26, fn=24, fp=24, tn=26, kappa_lo=0.65, kappa_hi=0.8)
+        chance = body(tp=26, fn=24, fp=24, tn=26, kappa=0.04, kappa_lo=-0.1, kappa_hi=0.2)
         await c.put("/admin/evals/calibration", json=chance, headers=ADMIN)
         v = (await c.get("/admin/evals?limit=1000", headers=ADMIN)).json()["judge_bad_rate"]
-    assert v["corrected"] is None and "chance" in v["note"]
+    assert v["status"] == "not_usable" and v["corrected"] is None
 
 
 async def test_the_gauge_is_exported_and_follows_the_put(fake_redis):

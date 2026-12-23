@@ -132,6 +132,7 @@ class GatewayMetrics:
     eval_scored_total: Counter
     eval_dropped_total: Counter
     eval_queue_depth: Gauge
+    eval_judge_calibrated: Gauge
 
 
 def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
@@ -305,6 +306,13 @@ def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
         eval_queue_depth=Gauge(
             "gen_ai_eval_queue_depth",
             "Samples waiting for a scorer on this pod (Phase 11b); bounded by EVAL_QUEUE_MAX.",
+            registry=registry,
+        ),
+        eval_judge_calibrated=Gauge(
+            "gen_ai_eval_judge_calibrated",
+            "1 when a calibration with verdict 'usable' is recorded for the DEPLOYED judge model and "
+            "rubric, else 0 (none recorded, trend_only / not_usable, or stale after a model or rubric "
+            "change). Phase 11c-2; judge alerts are drift signals while this is 0.",
             registry=registry,
         ),
     )

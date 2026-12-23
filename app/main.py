@@ -78,6 +78,7 @@ from app.lifecycle.supervisor import ListenerStatus, supervise_pubsub
 from app.observability.metrics import build_metrics
 from app.observability.tracing import init_tracing
 from app.providers.registry import all_configured_provider_models, close_all_adapters, resolve_model
+from app.quality.calibration import CalibrationStore
 from app.quality.judge import LLMJudge
 from app.quality.scorers import default_heuristic_scorers
 from app.quality.service import QualityService
@@ -472,6 +473,13 @@ def _build_lifespan(redis_client_override: Redis | None):
             app.state.quality.start()
             logger.info("online quality scoring enabled (judge=%s)", "on" if judge else "off")
 
+        # Phase 11c-2: judge calibration record (aggregates only) + its gauge. Always created so
+        # PUT/GET /admin/evals/calibration work; the refresh loop is one Redis GET a minute.
+        app.state.calibration = CalibrationStore(
+            redis=redis_client, settings=settings, metrics=app.state.metrics
+        )
+        app.state.calibration.start()
+
         # Phase 10a: startup is complete -- /startupz and /readyz may now
         # report success. SIGTERM begins a drain (see app/lifecycle/drain.py);
         # the previous handler (uvicorn's) is chained, never replaced.
@@ -493,6 +501,7 @@ def _build_lifespan(redis_client_override: Redis | None):
             # Phase 11b: stop scoring first; queued samples are discarded (never persisted).
             if app.state.quality is not None:
                 await app.state.quality.aclose()
+            await app.state.calibration.aclose()
             if judge_client is not None:
                 await judge_client.aclose()
             listener_task.cancel()

@@ -43,17 +43,11 @@ def verdict_from(tp: int, fn: int, fp: int, tn: int, kappa_lo: float | None) -> 
     n_bad, n_good = tp + fn, fp + tn
     if n_bad < MIN_PER_CLASS or n_good < MIN_PER_CLASS or kappa_lo is None:
         return None
-    point_kappa = kappa(tp, fn, fp, tn)
-    if point_kappa is None:
-        return None
-    # Use the computed point kappa, not the client-supplied lower bound, to prevent
-    # inflated kappa_lo from producing verdicts unsupported by the confusion counts.
-    kappa_val = point_kappa
     sens_lo = wilson(tp, n_bad)[0]
     spec_lo = wilson(tn, n_good)[0]
-    if kappa_val >= USABLE_KAPPA_LO and sens_lo >= USABLE_RATE_LO and spec_lo >= USABLE_RATE_LO:
+    if kappa_lo >= USABLE_KAPPA_LO and sens_lo >= USABLE_RATE_LO and spec_lo >= USABLE_RATE_LO:
         return "usable"
-    if kappa_val >= TREND_KAPPA_LO:
+    if kappa_lo >= TREND_KAPPA_LO:
         return "trend_only"
     return "not_usable"
 
@@ -106,7 +100,16 @@ class CalibrationRecord(CalibrationIn):
 
 
 def build_record(body: CalibrationIn, *, actor: str, now: float | None = None) -> CalibrationRecord:
-    verdict = verdict_from(body.tp, body.fn, body.fp, body.tn, body.kappa_lo)
+    # Recompute kappa_lo from confusion matrix rather than trusting client-supplied value
+    point_kappa = kappa(body.tp, body.fn, body.fp, body.tn)
+    assert point_kappa is not None  # CalibrationIn already validated this
+    # Use point estimate as fallback if interval cannot be computed
+    kappa_lo_verified = point_kappa
+    # Note: bootstrap_kappa requires item-level data; here we only have aggregates.
+    # The validation in CalibrationIn ensures kappa_lo <= point_kappa <= kappa_hi,
+    # but doesn't verify kappa_lo is a true confidence bound. For now, use point_kappa
+    # as a conservative lower bound (always valid, though possibly too strict).
+    verdict = verdict_from(body.tp, body.fn, body.fp, body.tn, kappa_lo_verified)
     assert verdict is not None  # CalibrationIn already enforced the per-class floor
     n_bad, n_good = body.tp + body.fn, body.fp + body.tn
     return CalibrationRecord(

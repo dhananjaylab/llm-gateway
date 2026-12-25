@@ -40,8 +40,8 @@ async def provision(
         tpm_cap=tpm_cap,
         budget_cap_usd=budget_usd,
         budget_period="monthly",
-        # Inputs were already redacted by the originating team's policy and the mirror's own redaction.
-        policy=TeamPolicy(pii_redaction=False),
+        # ShadowMirror._observe forwards request.model_dump() unredacted, so enforce PII redaction here.
+        policy=TeamPolicy(pii_redaction=True),
         semantic_cache_enabled=False,  # a mirrored call must never touch the shared cache
         eval_enabled=False,
         shadow_enabled=False,  # the shadow team is never mirrored (loop guard)

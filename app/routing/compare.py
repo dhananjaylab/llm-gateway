@@ -124,8 +124,13 @@ def build_report(pairs: list[dict], *, delta: float = DEFAULT_DELTA, seed: int =
             if p.get("latency_ms_primary") and p.get("latency_ms_candidate") is not None
         ]
     )
-    primary_cost = sum(p["cost_primary"] for p in pairs if p.get("cost_primary") is not None)
-    cand_cost = sum(p["cost_candidate"] for p in pairs if p.get("cost_candidate") is not None)
+    cost_pairs = [
+        (p["cost_primary"], p["cost_candidate"])
+        for p in pairs
+        if p.get("cost_primary") is not None and p.get("cost_candidate") is not None
+    ]
+    primary_cost = sum(a for a, _ in cost_pairs)
+    cand_cost = sum(b for _, b in cost_pairs)
     judged = sum(1 for p in pairs if "judge" in p["scores_primary"] and "judge" in p["scores_candidate"])
     return {
         "n_pairs": len(pairs),

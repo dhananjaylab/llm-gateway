@@ -58,6 +58,7 @@ from redis.asyncio import Redis
 
 from app.api.admin import router as admin_router
 from app.api.admin_quality import router as admin_quality_router
+from app.api.admin_routing import router as admin_routing_router
 from app.api.v1_chat import router as v1_chat_router
 from app.caching.cache_gateway import CacheGateway
 from app.caching.embedding import FastEmbedProvider
@@ -90,6 +91,8 @@ from app.resilience.circuit_breaker import CircuitBreaker
 from app.resilience.fallback import FallbackRouter
 from app.resilience.health import HealthChecker, HealthTracker
 from app.resilience.retry import RetryPolicy
+from app.routing.shadow import ShadowMirror
+from app.routing.shadow_store import ShadowRuleStore
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("gateway.main")
@@ -444,24 +447,24 @@ def _build_lifespan(redis_client_override: Redis | None):
         # otherwise and the request path skips it with one attribute check.
         app.state.quality = None
         judge_client: httpx.AsyncClient | None = None
+        judge = None
+        if (settings.eval_online_enabled or settings.shadow_enabled) and settings.eval_judge_enabled:
+            if settings.eval_judge_api_key:
+                # In-process client against THIS app: the judge call runs the
+                # full pipeline (auth, limits, budget, fallback, tracing) as
+                # the `system-eval` team. No network hop, no second client.
+                judge_client = httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app), base_url="http://gateway.internal"
+                )
+                judge = LLMJudge(
+                    client=judge_client,
+                    api_key=settings.eval_judge_api_key,
+                    model=settings.eval_judge_model,
+                    timeout_seconds=settings.eval_judge_timeout_seconds,
+                )
+            else:
+                logger.warning("EVAL_JUDGE_ENABLED=true but EVAL_JUDGE_API_KEY is unset: heuristics only")
         if settings.eval_online_enabled:
-            judge = None
-            if settings.eval_judge_enabled:
-                if settings.eval_judge_api_key:
-                    # In-process client against THIS app: the judge call runs the
-                    # full pipeline (auth, limits, budget, fallback, tracing) as
-                    # the `system-eval` team. No network hop, no second client.
-                    judge_client = httpx.AsyncClient(
-                        transport=httpx.ASGITransport(app=app), base_url="http://gateway.internal"
-                    )
-                    judge = LLMJudge(
-                        client=judge_client,
-                        api_key=settings.eval_judge_api_key,
-                        model=settings.eval_judge_model,
-                        timeout_seconds=settings.eval_judge_timeout_seconds,
-                    )
-                else:
-                    logger.warning("EVAL_JUDGE_ENABLED=true but EVAL_JUDGE_API_KEY is unset: heuristics only")
             app.state.quality = QualityService(
                 settings=settings,
                 redis=redis_client,
@@ -479,6 +482,35 @@ def _build_lifespan(redis_client_override: Redis | None):
             redis=redis_client, settings=settings, metrics=app.state.metrics
         )
         app.state.calibration.start()
+
+        # Phase 12a: shadow mirror. Rules store always exists (admin CRUD); the mirror only when
+        # SHADOW_ENABLED=true AND the shadow team's key is set. `app.state.shadow` is None otherwise.
+        app.state.shadow_rules = ShadowRuleStore(
+            redis=redis_client, refresh_seconds=settings.shadow_rules_refresh_seconds
+        )
+        app.state.shadow_rules.start()
+        app.state.shadow = None
+        shadow_client: httpx.AsyncClient | None = None
+        if settings.shadow_enabled:
+            if settings.shadow_api_key:
+                shadow_client = httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app), base_url="http://gateway.internal"
+                )
+                app.state.shadow = ShadowMirror(
+                    settings=settings,
+                    redis=redis_client,
+                    rules=app.state.shadow_rules,
+                    client=shadow_client,
+                    metrics=app.state.metrics,
+                    scorers=default_heuristic_scorers(),
+                    judge=judge,
+                    calibration_status=lambda: app.state.calibration.status,
+                    pricing=lambda: app.state.pricing,
+                )
+                app.state.shadow.start()
+                logger.info("shadow mirror enabled (judge=%s)", "on" if judge else "off")
+            else:
+                logger.warning("SHADOW_ENABLED=true but SHADOW_API_KEY is unset: shadow mirror off")
 
         # Phase 10a: startup is complete -- /startupz and /readyz may now
         # report success. SIGTERM begins a drain (see app/lifecycle/drain.py);
@@ -501,6 +533,11 @@ def _build_lifespan(redis_client_override: Redis | None):
             # Phase 11b: stop scoring first; queued samples are discarded (never persisted).
             if app.state.quality is not None:
                 await app.state.quality.aclose()
+            if app.state.shadow is not None:
+                await app.state.shadow.aclose()
+            await app.state.shadow_rules.aclose()
+            if shadow_client is not None:
+                await shadow_client.aclose()
             await app.state.calibration.aclose()
             if judge_client is not None:
                 await judge_client.aclose()
@@ -588,6 +625,7 @@ def create_app(*, redis_client: Redis | None = None, span_exporter_override=None
     app.include_router(v1_chat_router)
     app.include_router(admin_router)
     app.include_router(admin_quality_router)
+    app.include_router(admin_routing_router)
     # Outermost user middleware (added last): counts in-flight requests and
     # enforces drain. Tracing was wired above, before any ASGI call.
     app.add_middleware(LifecycleMiddleware, drain=app.state.drain)

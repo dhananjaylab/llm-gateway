@@ -133,6 +133,11 @@ class GatewayMetrics:
     eval_dropped_total: Counter
     eval_queue_depth: Gauge
     eval_judge_calibrated: Gauge
+    shadow_score: Histogram
+    shadow_pairs_total: Counter
+    shadow_dropped_total: Counter
+    shadow_queue_depth: Gauge
+    shadow_latency_seconds: Histogram
 
 
 def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
@@ -306,6 +311,42 @@ def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
         eval_queue_depth=Gauge(
             "gen_ai_eval_queue_depth",
             "Samples waiting for a scorer on this pod (Phase 11b); bounded by EVAL_QUEUE_MAX.",
+            registry=registry,
+        ),
+        shadow_score=Histogram(
+            "gen_ai_shadow_score",
+            "Score (0..1) of one arm of a shadow pair (Phase 12a). arm=primary is what the client got, "
+            "arm=candidate is the mirrored replay; both are scored with the same scorers. Bounded labels: "
+            "route is a tier or model id from a shadow rule, model is that rule's candidate or the "
+            "primary's served model, scorer is a fixed set.",
+            ["route", "arm", "model", "scorer"],
+            buckets=(0.0, 0.25, 0.5, 0.75, 1.0),
+            registry=registry,
+        ),
+        shadow_pairs_total=Counter(
+            "gen_ai_shadow_pairs_total",
+            "Shadow pairs fully scored (both arms), by route (Phase 12a).",
+            ["route"],
+            registry=registry,
+        ),
+        shadow_dropped_total=Counter(
+            "gen_ai_shadow_dropped_total",
+            "Shadow samples dropped before a pair was produced, by reason: rate_cap, queue_full, "
+            "observe_error, worker_error, candidate_budget, candidate_rate_limited, candidate_timeout, "
+            "candidate_error, candidate_empty, scorer_error, sink_error, judge_* (Phase 12a).",
+            ["reason"],
+            registry=registry,
+        ),
+        shadow_queue_depth=Gauge(
+            "gen_ai_shadow_queue_depth",
+            "Mirrored requests waiting for a worker on this pod; bounded by SHADOW_QUEUE_MAX (Phase 12a).",
+            registry=registry,
+        ),
+        shadow_latency_seconds=Histogram(
+            "gen_ai_shadow_latency_seconds",
+            "Wall-clock latency of each arm of a shadow pair (Phase 12a).",
+            ["route", "arm"],
+            buckets=(0.25, 0.5, 1, 2, 4, 8, 16, 32),
             registry=registry,
         ),
         eval_judge_calibrated=Gauge(

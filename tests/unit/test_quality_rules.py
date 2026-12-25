@@ -64,6 +64,8 @@ def test_every_alert_is_a_warning_in_the_quality_area_with_actionable_text():
         "EvalJudgeUnavailable",
         "EvalQueueSaturated",
         "JudgeUncalibrated",
+        "ShadowDropRateHigh",
+        "ShadowCandidateFailing",
     }
     for a in ALERTS:
         assert a["labels"] == {"severity": "warning", "area": "quality"}, a["alert"]
@@ -104,6 +106,8 @@ def test_promtool_test_file_points_at_real_rule_files_and_covers_every_core_aler
         "EvalScoringStalled",
         "EvalQueueSaturated",
         "JudgeUncalibrated",
+        "ShadowDropRateHigh",
+        "ShadowCandidateFailing",
     } <= tested
 
 
@@ -309,3 +313,10 @@ def test_judge_uncalibrated_alert_fires_on_zero_and_only_while_the_judge_is_scor
     expr = " ".join(next(a for a in ALERTS if a["alert"] == "JudgeUncalibrated")["expr"].split())
     assert "max(gen_ai_eval_judge_calibrated) == 0" in expr
     assert 'gateway:quality_eval_n:1h{scorer="judge"}' in expr and "> 0" in expr
+
+
+def test_shadow_drop_alert_excludes_the_configured_cap_and_candidate_failures():
+    drop = " ".join(next(a for a in ALERTS if a["alert"] == "ShadowDropRateHigh")["expr"].split())
+    assert drop.count('reason!~"rate_cap|candidate_.*"') == 3, "numerator, denominator and volume floor"
+    cand = " ".join(next(a for a in ALERTS if a["alert"] == "ShadowCandidateFailing")["expr"].split())
+    assert 'reason=~"candidate_.*"' in cand and "rate_cap" not in cand

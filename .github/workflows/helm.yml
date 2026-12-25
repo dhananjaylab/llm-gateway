@@ -82,11 +82,12 @@ jobs:
         run: |
           set -eu
           chart=deploy/helm/llm-gateway
+          mkdir -p /tmp/kubeconform-cache
           for values in "$chart"/ci/values-*.yaml; do
             echo "::group::kubeconform $values"
             # CRDs (ServiceMonitor) have no schema in the default catalogue: skipped, everything else is strict.
-            helm template gw "$chart" -f "$values" | docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 \
-              -strict -summary -ignore-missing-schemas -kubernetes-version "$KUBERNETES_VERSION" -
+            helm template gw "$chart" -f "$values" | docker run --rm -i --network=host -v /tmp/kubeconform-cache:/cache ghcr.io/yannh/kubeconform:v0.6.7 \
+              -strict -summary -ignore-missing-schemas -cache /cache -kubernetes-version "$KUBERNETES_VERSION" -
             echo "::endgroup::"
           done
 

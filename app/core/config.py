@@ -112,6 +112,10 @@ class TeamConfig(BaseModel):
     # `eval_sample_rate` None = use the gateway default (EVAL_BASE_SAMPLE_RATE).
     eval_enabled: bool = False
     eval_sample_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    # Phase 12a: consent to have a sampled copy of this team's prompts replayed to a CANDIDATE
+    # model (possibly another provider) for shadow comparison. Default off; per-route rules
+    # (routing:shadow) decide which candidate, and the shadow team's allow-list bounds which.
+    shadow_enabled: bool = False
 
 
 class OrgConfig(BaseModel):
@@ -472,6 +476,23 @@ class GatewaySettings(BaseModel):
     eval_judge_model: str = "tier-2-fast"
     eval_judge_timeout_seconds: float = 30.0
 
+    # -- Phase 12a: shadow mirror ------------------------------------------------
+    # docs/phase12/PHASE12_KICKOFF_SCOPING.md G4/G5. OFF by default; a team must ALSO set
+    # `TeamConfig.shadow_enabled` and a route needs a rule (PUT /admin/routing/shadow/rules/...).
+    # Candidate calls run through THIS gateway as `shadow_team_id` (own budget, rate limit,
+    # allow-list, caching off), never touch a client, and are discarded after scoring.
+    shadow_enabled: bool = False
+    shadow_team_id: str = "system-shadow"
+    shadow_api_key: str | None = None
+    shadow_default_rate: float = 0.05
+    shadow_max_rate: float = 0.25  # hard cap on any rule's mirror rate
+    shadow_max_per_minute: int = 20  # per pod; the cost ceiling on mirrored calls
+    shadow_queue_max: int = 50
+    shadow_worker_concurrency: int = 2
+    shadow_timeout_seconds: float = 30.0
+    shadow_stream_maxlen: int = 5000  # approximate cap on the Redis stream `shadow:pairs`
+    shadow_rules_refresh_seconds: float = 15.0
+
     # -- Phase 10a: lifecycle / graceful drain -------------------------------
     # See docs/PHASE10_KICKOFF_SCOPING.md Sec 4 and decision D3. The
     # invariant that matters: uvicorn's `--timeout-graceful-shutdown` must be
@@ -572,6 +593,17 @@ def get_gateway_settings() -> GatewaySettings:
         eval_judge_api_key=os.environ.get("EVAL_JUDGE_API_KEY") or None,
         eval_judge_model=os.environ.get("EVAL_JUDGE_MODEL", "tier-2-fast"),
         eval_judge_timeout_seconds=float(os.environ.get("EVAL_JUDGE_TIMEOUT_SECONDS", "30")),
+        shadow_enabled=_env_bool("SHADOW_ENABLED", False),
+        shadow_team_id=os.environ.get("SHADOW_TEAM_ID", "system-shadow"),
+        shadow_api_key=os.environ.get("SHADOW_API_KEY") or None,
+        shadow_default_rate=float(os.environ.get("SHADOW_DEFAULT_RATE", "0.05")),
+        shadow_max_rate=float(os.environ.get("SHADOW_MAX_RATE", "0.25")),
+        shadow_max_per_minute=int(os.environ.get("SHADOW_MAX_PER_MINUTE", "20")),
+        shadow_queue_max=int(os.environ.get("SHADOW_QUEUE_MAX", "50")),
+        shadow_worker_concurrency=int(os.environ.get("SHADOW_WORKER_CONCURRENCY", "2")),
+        shadow_timeout_seconds=float(os.environ.get("SHADOW_TIMEOUT_SECONDS", "30")),
+        shadow_stream_maxlen=int(os.environ.get("SHADOW_STREAM_MAXLEN", "5000")),
+        shadow_rules_refresh_seconds=float(os.environ.get("SHADOW_RULES_REFRESH_SECONDS", "15")),
         drain_timeout_seconds=float(os.environ.get("DRAIN_TIMEOUT_SECONDS", "45")),
         drain_background_timeout_seconds=float(os.environ.get("DRAIN_BACKGROUND_TIMEOUT_SECONDS", "5")),
         listener_backoff_base_seconds=float(os.environ.get("LISTENER_BACKOFF_BASE_SECONDS", "0.5")),

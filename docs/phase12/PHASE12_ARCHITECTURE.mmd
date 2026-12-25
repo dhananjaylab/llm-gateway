@@ -1,0 +1,22 @@
+flowchart LR
+  client([Client]) --> auth["auth, limits,<br/>budget, cache"]
+  auth --> resolve["resolve_chain<br/>PROTECTED, untouched"]
+  resolve --> sel["NEW<br/>RouteVariantSelector<br/>chain transformer"]
+  sel --> walk["execute_* with fallback<br/>PROTECTED, untouched"]
+  walk --> resp(["response<br/>+ X-Gateway-Variant"])
+
+  routing[("Redis routing:canary<br/>weight, candidate, caps")] -->|hot reload| sel
+  admin["admin API<br/>audited"] --> routing
+  human(["DJ promotes<br/>or retires"]) --> admin
+
+  resp -->|observe| q["11b QualityService<br/>+ variant label"]
+  q --> prom[("Prometheus<br/>score by variant")]
+  resp -->|variant counters| ctr[("Redis window<br/>counters")]
+  ctr --> guard["12b CanaryGuard<br/>auto-rollback only"]
+  guard -->|weight to 0| routing
+  guard --> alert["CanaryRolledBack<br/>warning"]
+
+  resp -.->|sampled copy| mirror["12a ShadowMirror<br/>no cache, discarded"]
+  mirror --> cand["candidate model<br/>via gateway, system-shadow"]
+  cand --> pair["pair by response_id,<br/>same rubric both arms"]
+  pair --> prom

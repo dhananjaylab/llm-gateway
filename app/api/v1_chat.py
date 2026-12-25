@@ -625,6 +625,17 @@ async def chat_completions(
                 reasons=(REASON_FALLBACK,) if chain and served != chain[0] else (),
             )
 
+        # Phase 12a: sampled shadow replay to a candidate model. Observe-only, same contract as above.
+        shadow = getattr(app_state, "shadow", None)
+        if shadow is not None:
+            shadow.observe(
+                team=team,
+                request=enriched_request,
+                response=unified,
+                latency_s=time.perf_counter() - request_start,
+                cost_usd=cost_usd,
+            )
+
         return unified
     except HTTPException as exc:
         if metrics is not None:

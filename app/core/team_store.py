@@ -151,6 +151,8 @@ class TeamConfigStore:
                 # Phase 11b: same explicit-string persistence; "" = use default rate.
                 "eval_enabled": "1" if team.eval_enabled else "0",
                 "eval_sample_rate": "" if team.eval_sample_rate is None else repr(team.eval_sample_rate),
+                # Phase 12a: explicit-string persistence again; absent on older teams -> off.
+                "shadow_enabled": "1" if team.shadow_enabled else "0",
             },
         )
         pipe.sadd(_TEAM_IDS_KEY, team.team_id)
@@ -181,6 +183,7 @@ class TeamConfigStore:
             # Phase 11b: absent on teams written before this phase -> off.
             eval_enabled=raw.get("eval_enabled", "0") == "1",
             eval_sample_rate=float(raw["eval_sample_rate"]) if raw.get("eval_sample_rate") else None,
+            shadow_enabled=raw.get("shadow_enabled", "0") == "1",
         )
 
     # -- reads -------------------------------------------------------------

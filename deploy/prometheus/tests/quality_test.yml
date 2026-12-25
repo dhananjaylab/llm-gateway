@@ -167,3 +167,60 @@ tests:
       - eval_time: 3h
         alertname: JudgeUncalibrated
         exp_alerts: []
+
+  # --- Phase 12a: ShadowCandidateFailing fires ---
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_shadow_dropped_total{reason="candidate_timeout"}'
+        values: "0+2x120"
+      - series: 'gen_ai_shadow_pairs_total{route="r"}'
+        values: "0+1x120"
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: ShadowCandidateFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: quality
+            exp_annotations:
+              summary: "Most shadow calls to the candidate model are failing"
+              description: "More than half of the replays sent to the candidate model failed (candidate_error, candidate_timeout, candidate_rate_limited, candidate_budget or candidate_empty). A candidate that fails is itself a finding about that candidate, but the paired comparison only sees the requests it answered, so its quality numbers are optimistic. Check the candidate provider, the system-shadow team budget and rate limits, and SHADOW_TIMEOUT_SECONDS."
+      - eval_time: 1h
+        alertname: ShadowDropRateHigh
+        exp_alerts: []
+
+  # --- Phase 12a: ShadowDropRateHigh fires ---
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_shadow_dropped_total{reason="queue_full"}'
+        values: "0+1x120"
+      - series: 'gen_ai_shadow_pairs_total{route="r"}'
+        values: "0+2x120"
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: ShadowDropRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: quality
+            exp_annotations:
+              summary: "The shadow mirror is dropping more than 20% of its pairs"
+              description: "More than a fifth of the mirrored requests were dropped for a reason other than the configured rate cap or a candidate failure (queue_full, scorer_error, a judge_* reason, sink_error, observe_error or worker_error). Shadow reports are built from the surviving pairs, so heavy dropping can bias them. Check gen_ai_shadow_dropped_total by reason, the shadow queue depth (SHADOW_QUEUE_MAX), and the judge if judge_* reasons dominate."
+      - eval_time: 1h
+        alertname: ShadowCandidateFailing
+        exp_alerts: []
+
+  # --- Phase 12a: ShadowDropRateHigh stays silent ---
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_shadow_dropped_total{reason="rate_cap"}'
+        values: "0+5x120"
+      - series: 'gen_ai_shadow_pairs_total{route="r"}'
+        values: "0+2x120"
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: ShadowDropRateHigh
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: ShadowCandidateFailing
+        exp_alerts: []

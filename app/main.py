@@ -57,6 +57,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from redis.asyncio import Redis
 
 from app.api.admin import router as admin_router
+from app.api.admin_canary import router as admin_canary_router
 from app.api.admin_quality import router as admin_quality_router
 from app.api.admin_routing import router as admin_routing_router
 from app.api.v1_chat import router as v1_chat_router
@@ -91,8 +92,12 @@ from app.resilience.circuit_breaker import CircuitBreaker
 from app.resilience.fallback import FallbackRouter
 from app.resilience.health import HealthChecker, HealthTracker
 from app.resilience.retry import RetryPolicy
+from app.routing.canary_store import CanaryStore
+from app.routing.guard import CanaryGuard
+from app.routing.selector import RouteVariantSelector
 from app.routing.shadow import ShadowMirror
 from app.routing.shadow_store import ShadowRuleStore
+from app.routing.window import CanaryWindow
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("gateway.main")
@@ -445,6 +450,34 @@ def _build_lifespan(redis_client_override: Redis | None):
         # -- Phase 11b: online quality scoring -------------------------------
         # Off unless EVAL_ONLINE_ENABLED=true; `app.state.quality` is None
         # otherwise and the request path skips it with one attribute check.
+        # Phase 12b: canary split. Objects exist only when ROUTING_CANARY_ENABLED; with the flag off the chat
+        # path sees `canary_selector is None` and behaves exactly as before.
+        app.state.canary_store = None
+        app.state.canary_window = None
+        app.state.canary_selector = None
+        app.state.canary_guard = None
+        if settings.routing_canary_enabled:
+            app.state.canary_store = CanaryStore(
+                redis=redis_client, settings=settings, metrics=app.state.metrics
+            )
+            await app.state.canary_store.refresh()
+            app.state.canary_store.start()
+            app.state.canary_window = CanaryWindow(redis=redis_client, settings=settings)
+            app.state.canary_window.start()
+            app.state.canary_selector = RouteVariantSelector(app.state.canary_store)
+            app.state.canary_guard = CanaryGuard(
+                store=app.state.canary_store,
+                window=app.state.canary_window,
+                settings=settings,
+                metrics=app.state.metrics,
+                audit=app.state.audit_log,
+                calibration_status=lambda: app.state.calibration.status,
+            )
+            app.state.canary_guard.start()
+            logger.info(
+                "canary routing enabled (max weight %.0f%%)", settings.routing_canary_max_weight * 100
+            )
+
         app.state.quality = None
         judge_client: httpx.AsyncClient | None = None
         judge = None
@@ -472,6 +505,7 @@ def _build_lifespan(redis_client_override: Redis | None):
                 tracer=app.state.tracer,
                 scorers=default_heuristic_scorers(),
                 judge=judge,
+                canary_window=app.state.canary_window,
             )
             app.state.quality.start()
             logger.info("online quality scoring enabled (judge=%s)", "on" if judge else "off")
@@ -536,6 +570,10 @@ def _build_lifespan(redis_client_override: Redis | None):
             if app.state.shadow is not None:
                 await app.state.shadow.aclose()
             await app.state.shadow_rules.aclose()
+            if app.state.canary_guard is not None:
+                await app.state.canary_guard.aclose()
+                await app.state.canary_window.aclose()
+                await app.state.canary_store.aclose()
             if shadow_client is not None:
                 await shadow_client.aclose()
             await app.state.calibration.aclose()
@@ -626,6 +664,7 @@ def create_app(*, redis_client: Redis | None = None, span_exporter_override=None
     app.include_router(admin_router)
     app.include_router(admin_quality_router)
     app.include_router(admin_routing_router)
+    app.include_router(admin_canary_router)
     # Outermost user middleware (added last): counts in-flight requests and
     # enforces drain. Tracing was wired above, before any ASGI call.
     app.add_middleware(LifecycleMiddleware, drain=app.state.drain)

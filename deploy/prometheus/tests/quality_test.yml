@@ -224,3 +224,55 @@ tests:
       - eval_time: 1h
         alertname: ShadowCandidateFailing
         exp_alerts: []
+
+  # --- Phase 12b: CanaryRolledBack fires ---
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_canary_rolled_back{tier="tier-1-reasoning"}'
+        values: "0+0x10 1+0x30"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: CanaryRolledBack
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: quality
+              tier: tier-1-reasoning
+            exp_annotations:
+              summary: "A canary candidate was rolled back automatically"
+              description: "The rollback guard set a canary's traffic share to 0 because the candidate model breached one of the triggers registered when the run was created (error rate, p95 latency, or a heuristic or calibrated-judge bad-rate gap). No traffic is going to the candidate any more. Read GET /admin/routing/canaries for the route to see which trigger fired and the window counts, then acknowledge by starting a new run or deleting the record. This alert stays up for 24 hours or until the record is deleted."
+      - eval_time: 30m
+        alertname: CanaryGuardBlind
+        exp_alerts: []
+
+  # --- Phase 12b: CanaryRolledBack stays silent ---
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_canary_rolled_back{tier="tier-1-reasoning"}'
+        values: "0+0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: CanaryRolledBack
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: CanaryGuardBlind
+        exp_alerts: []
+
+  # --- Phase 12b: CanaryGuardBlind fires ---
+  - interval: 1m
+    input_series:
+      - series: 'gen_ai_canary_degraded'
+        values: "0+0x10 1+0x30"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: CanaryGuardBlind
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              area: quality
+            exp_annotations:
+              summary: "Canary traffic is pinned to 0% because the guard cannot see its counters"
+              description: "Canary state or the Redis window counters could not be read for several minutes, so every canary candidate has been taken out of rotation until they can be. This is the safe failure: nothing is wrong with the candidate itself. Check Redis connectivity from the gateway pods, and ROUTING_STALE_AFTER_SECONDS if state reads are slow rather than failing."
+      - eval_time: 30m
+        alertname: CanaryRolledBack
+        exp_alerts: []

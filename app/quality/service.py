@@ -97,6 +97,7 @@ class Sampler:
 class _Job:
     sample: Sample
     span_context: object | None  # the request's span context, for an OTel link
+    canary: tuple[str, str, str] | None = None  # (tier, run_id, variant) -- Phase 12b attribution
 
 
 def _cap(text: str, limit: int) -> str:
@@ -114,11 +115,13 @@ class QualityService:
         scorers: list[Scorer] | None = None,
         judge=None,
         sampler: Sampler | None = None,
+        canary_window=None,
     ) -> None:
         self._s = settings
         self._redis = redis
         self._metrics = metrics
         self._tracer = tracer
+        self._canary_window = canary_window  # Phase 12b: where canary-arm scores are counted
         self._scorers: list[Scorer] = list(scorers or [])
         self._judge = judge
         self._sampler = sampler or Sampler(
@@ -132,16 +135,26 @@ class QualityService:
 
     # -- request path ---------------------------------------------------------
 
-    def observe(self, *, team, request, response, reasons: tuple[str, ...] = ()) -> bool:
+    def observe(
+        self,
+        *,
+        team,
+        request,
+        response,
+        reasons: tuple[str, ...] = (),
+        canary: tuple[str, str, str] | None = None,
+    ) -> bool:
         """Maybe enqueue a redacted copy. Returns True iff queued. Never raises."""
         try:
-            return self._observe(team=team, request=request, response=response, reasons=reasons)
+            return self._observe(
+                team=team, request=request, response=response, reasons=reasons, canary=canary
+            )
         except Exception:
             logger.warning("quality observe failed (ignored)", exc_info=True)
             self._drop("observe_error")
             return False
 
-    def _observe(self, *, team, request, response, reasons) -> bool:
+    def _observe(self, *, team, request, response, reasons, canary=None) -> bool:
         if not team.eval_enabled or team.team_id == self._s.eval_judge_team_id:
             return False
         choice = response.choices[0] if response.choices else None
@@ -172,7 +185,7 @@ class QualityService:
             reasons=tuple(reasons),
         )
         ctx = trace.get_current_span().get_span_context()
-        job = _Job(sample, ctx if ctx.is_valid else None)
+        job = _Job(sample, ctx if ctx.is_valid else None, canary)
         try:
             self._queue.put_nowait(job)
         except asyncio.QueueFull:
@@ -247,8 +260,27 @@ class QualityService:
             self._emit_metric(sample, name, value)
         if self._metrics is not None:
             self._metrics.eval_scored_total.labels(team_id=sample.team_id).inc()
+        self._count_canary(job, scores)
         self._emit_event(job, scores)
         await self._write_stream(sample, scores)
+
+    def _count_canary(self, job: _Job, scores: dict[str, float]) -> None:
+        if job.canary is None or self._canary_window is None:
+            return
+        from app.routing.compare import (
+            BINARY_SCORERS,
+            is_bad,
+        )  # local: keeps quality importable without routing
+
+        tier, run_id, variant = job.canary
+        binary = [v for k, v in scores.items() if k in BINARY_SCORERS]
+        bad = any(is_bad(k, v) for k, v in scores.items() if k in BINARY_SCORERS) if binary else None
+        judge_bad = is_bad("judge", scores["judge"]) if "judge" in scores else None
+        self._canary_window.record_quality(tier, run_id, variant, bad=bad, judge_bad=judge_bad)
+        if self._metrics is not None and bad is not None:
+            self._metrics.canary_scored_total.labels(
+                tier=tier, variant=variant, result="bad" if bad else "ok"
+            ).inc()
 
     # -- sinks ----------------------------------------------------------------
 

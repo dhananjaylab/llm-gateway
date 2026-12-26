@@ -493,6 +493,17 @@ class GatewaySettings(BaseModel):
     shadow_stream_maxlen: int = 5000  # approximate cap on the Redis stream `shadow:pairs`
     shadow_rules_refresh_seconds: float = 15.0
 
+    # -- Phase 12b: canary split + auto-rollback (docs/phase12/PHASE12B_IMPLEMENTATION_GUIDE.md) ------
+    # Off by default. Even when on, nothing routes differently until a canary exists
+    # (PUT /admin/routing/canaries/{route}); automation can only ever roll a canary BACK.
+    routing_canary_enabled: bool = False
+    routing_canary_max_weight: float = 0.10  # hard cap on any canary's traffic share
+    routing_canary_start_weight: float = 0.01
+    routing_refresh_seconds: float = 10.0  # canary state re-read from Redis on every pod
+    routing_stale_after_seconds: float = 60.0  # no good read for this long -> canary pinned to 0%
+    routing_flush_seconds: float = 5.0  # window counters are batched, never written per request
+    routing_guard_interval_seconds: float = 30.0
+
     # -- Phase 10a: lifecycle / graceful drain -------------------------------
     # See docs/PHASE10_KICKOFF_SCOPING.md Sec 4 and decision D3. The
     # invariant that matters: uvicorn's `--timeout-graceful-shutdown` must be
@@ -604,6 +615,13 @@ def get_gateway_settings() -> GatewaySettings:
         shadow_timeout_seconds=float(os.environ.get("SHADOW_TIMEOUT_SECONDS", "30")),
         shadow_stream_maxlen=int(os.environ.get("SHADOW_STREAM_MAXLEN", "5000")),
         shadow_rules_refresh_seconds=float(os.environ.get("SHADOW_RULES_REFRESH_SECONDS", "15")),
+        routing_canary_enabled=_env_bool("ROUTING_CANARY_ENABLED", False),
+        routing_canary_max_weight=float(os.environ.get("ROUTING_CANARY_MAX_WEIGHT", "0.10")),
+        routing_canary_start_weight=float(os.environ.get("ROUTING_CANARY_START_WEIGHT", "0.01")),
+        routing_refresh_seconds=float(os.environ.get("ROUTING_REFRESH_SECONDS", "10")),
+        routing_stale_after_seconds=float(os.environ.get("ROUTING_STALE_AFTER_SECONDS", "60")),
+        routing_flush_seconds=float(os.environ.get("ROUTING_FLUSH_SECONDS", "5")),
+        routing_guard_interval_seconds=float(os.environ.get("ROUTING_GUARD_INTERVAL_SECONDS", "30")),
         drain_timeout_seconds=float(os.environ.get("DRAIN_TIMEOUT_SECONDS", "45")),
         drain_background_timeout_seconds=float(os.environ.get("DRAIN_BACKGROUND_TIMEOUT_SECONDS", "5")),
         listener_backoff_base_seconds=float(os.environ.get("LISTENER_BACKOFF_BASE_SECONDS", "0.5")),

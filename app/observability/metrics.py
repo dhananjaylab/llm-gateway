@@ -138,6 +138,14 @@ class GatewayMetrics:
     shadow_dropped_total: Counter
     shadow_queue_depth: Gauge
     shadow_latency_seconds: Histogram
+    canary_requests_total: Counter
+    canary_latency_seconds: Histogram
+    canary_scored_total: Counter
+    canary_weight: Gauge
+    canary_rolled_back: Gauge
+    canary_rollbacks_total: Counter
+    canary_degraded: Gauge
+    canary_guard_errors_total: Counter
 
 
 def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
@@ -347,6 +355,58 @@ def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
             "Wall-clock latency of each arm of a shadow pair (Phase 12a).",
             ["route", "arm"],
             buckets=(0.25, 0.5, 1, 2, 4, 8, 16, 32),
+            registry=registry,
+        ),
+        canary_requests_total=Counter(
+            "gen_ai_canary_requests_total",
+            "Requests that took part in a canary, by route, variant (baseline|candidate) and outcome: "
+            "ok, error (request failed), fallback (candidate arm only: the candidate did not serve it) "
+            "(Phase 12b). Cache hits and streaming requests are not counted.",
+            ["tier", "variant", "outcome"],
+            registry=registry,
+        ),
+        canary_latency_seconds=Histogram(
+            "gen_ai_canary_latency_seconds",
+            "Gateway latency of requests SERVED by each canary arm (Phase 12b).",
+            ["tier", "variant"],
+            buckets=(0.25, 0.5, 1, 2, 4, 8, 16, 32),
+            registry=registry,
+        ),
+        canary_scored_total=Counter(
+            "gen_ai_canary_scored_total",
+            "Online-eval samples attributed to a canary arm, by whether a heuristic scorer flagged them "
+            "(result=bad|ok) (Phase 12b).",
+            ["tier", "variant", "result"],
+            registry=registry,
+        ),
+        canary_weight=Gauge(
+            "gen_ai_canary_weight",
+            "Share of a route's traffic currently sent to the canary candidate (0 once rolled back or "
+            "stopped).",
+            ["tier"],
+            registry=registry,
+        ),
+        canary_rolled_back=Gauge(
+            "gen_ai_canary_rolled_back",
+            "1 for 24 hours after the guard rolled a canary back; cleared by DELETE "
+            "/admin/routing/canaries/{route}.",
+            ["tier"],
+            registry=registry,
+        ),
+        canary_rollbacks_total=Counter(
+            "gen_ai_canary_rollbacks_total",
+            "Rollbacks performed by the guard on this pod, by trigger.",
+            ["tier", "trigger"],
+            registry=registry,
+        ),
+        canary_degraded=Gauge(
+            "gen_ai_canary_degraded",
+            "1 while canary traffic is pinned to 0% because canary state or window counters cannot be read.",
+            registry=registry,
+        ),
+        canary_guard_errors_total=Counter(
+            "gen_ai_canary_guard_errors_total",
+            "Guard passes that could not read window counters or state (Phase 12b).",
             registry=registry,
         ),
         eval_judge_calibrated=Gauge(

@@ -66,6 +66,8 @@ def test_every_alert_is_a_warning_in_the_quality_area_with_actionable_text():
         "JudgeUncalibrated",
         "ShadowDropRateHigh",
         "ShadowCandidateFailing",
+        "CanaryRolledBack",
+        "CanaryGuardBlind",
     }
     for a in ALERTS:
         assert a["labels"] == {"severity": "warning", "area": "quality"}, a["alert"]
@@ -108,6 +110,8 @@ def test_promtool_test_file_points_at_real_rule_files_and_covers_every_core_aler
         "JudgeUncalibrated",
         "ShadowDropRateHigh",
         "ShadowCandidateFailing",
+        "CanaryRolledBack",
+        "CanaryGuardBlind",
     } <= tested
 
 

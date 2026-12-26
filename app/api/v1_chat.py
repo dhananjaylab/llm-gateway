@@ -235,6 +235,22 @@ def _org_rate_limited_exception(org: OrgConfig, rl_decision) -> HTTPException:
     )
 
 
+def _canary_outcome(app_state, sel, *, ok: bool, latency_s: float | None) -> None:
+    """Count one request against its canary arm. Synchronous, no I/O, never raises."""
+    try:
+        window = getattr(app_state, "canary_window", None)
+        if window is not None:
+            window.record_request(sel.tier, sel.run_id, sel.variant, ok=ok, latency_s=latency_s)
+        metrics = getattr(app_state, "metrics", None)
+        if metrics is not None:
+            outcome = "ok" if ok else ("fallback" if sel.variant == "candidate" else "error")
+            metrics.canary_requests_total.labels(tier=sel.tier, variant=sel.variant, outcome=outcome).inc()
+            if ok and latency_s is not None:
+                metrics.canary_latency_seconds.labels(tier=sel.tier, variant=sel.variant).observe(latency_s)
+    except Exception:
+        pass
+
+
 @router.post(
     "/v1/chat/completions",
     response_model=None,
@@ -499,6 +515,21 @@ async def chat_completions(
         # one-element chain containing itself — see FallbackRouter.resolve_chain.
         chain = fallback_router.resolve_chain(enriched_request.model)
 
+        # Phase 12b: canary split. Non-streaming only (a stream has no guard visibility until 12c). May put a
+        # candidate in front of the tier's own chain; the baseline chain stays behind it as the fallback.
+        canary_sel = None
+        selector = getattr(app_state, "canary_selector", None)
+        if selector is not None and not enriched_request.stream:
+            canary_sel = selector.select(
+                team_id=team.team_id,
+                route=enriched_request.model,
+                chain=chain,
+                key=http_request.headers.get("X-Gateway-Sticky-Key"),
+            )
+            if canary_sel is not None:
+                chain = canary_sel.chain
+                response.headers["X-Gateway-Variant"] = canary_sel.variant
+
         if enriched_request.stream:
             return StreamingResponse(
                 _stream_response(
@@ -526,13 +557,18 @@ async def chat_completions(
 
         # -- stage 7: walk the fallback chain (circuit check, retry, failover)
         try:
-            adapter, provider_model, unified = await fallback_router.execute_non_streaming(
-                chain=chain,
-                resolve_fn=resolve_model,
-                enriched_request=enriched_request,
-                tier_or_model=enriched_request.model,
-                team_id=team.team_id,
-            )
+            try:
+                adapter, provider_model, unified = await fallback_router.execute_non_streaming(
+                    chain=chain,
+                    resolve_fn=resolve_model,
+                    enriched_request=enriched_request,
+                    tier_or_model=enriched_request.model,
+                    team_id=team.team_id,
+                )
+            except Exception:
+                if canary_sel is not None:
+                    _canary_outcome(app_state, canary_sel, ok=False, latency_s=None)
+                raise
         except UnknownProviderError as exc:
             # Reservation was made but the request can go no further — refund
             # it immediately rather than letting it sit until TTL. Identical
@@ -584,7 +620,10 @@ async def chat_completions(
         # isn't necessarily the one literally named in the request.
         response.headers["X-Gateway-Served-Model"] = f"{adapter.provider_name}:{provider_model}"
 
-        if cache_gateway is not None:
+        candidate_arm = canary_sel is not None and canary_sel.variant == "candidate"
+        if cache_gateway is not None and not candidate_arm:
+            # (Phase 12b: the canary CANDIDATE's responses are never written to the shared cache, so its
+            # answers cannot be served later to baseline traffic.)
             # Phase 9b write-through -- see module docstring. write_through()
             # re-checks eligibility and finish_reason == "stop" defensively
             # on its own, so this call site doesn't duplicate that logic.
@@ -613,6 +652,22 @@ async def chat_completions(
                 provider=provider_label, model=model_label, status="200"
             ).observe(duration_s)
 
+        # Phase 12b: attribute this request to its canary arm. The candidate arm counts as served
+        # only when the
+        # candidate itself answered; otherwise the normal chain did, which is a candidate failure.
+        canary_tag = None
+        if canary_sel is not None:
+            served_model = f"{adapter.provider_name}:{provider_model}"
+            served_by_arm = canary_sel.variant == "baseline" or served_model == canary_sel.candidate
+            _canary_outcome(
+                app_state,
+                canary_sel,
+                ok=served_by_arm,
+                latency_s=time.perf_counter() - request_start if served_by_arm else None,
+            )
+            if served_by_arm:
+                canary_tag = (canary_sel.tier, canary_sel.run_id, canary_sel.variant)
+
         # Phase 11b: observe-only; a no-op unless the team opted in. Never blocks,
         # alters or fails the response (see app/quality/service.py).
         quality = getattr(app_state, "quality", None)
@@ -622,12 +677,19 @@ async def chat_completions(
                 team=team,
                 request=enriched_request,
                 response=unified,
-                reasons=(REASON_FALLBACK,) if chain and served != chain[0] else (),
+                # a canary arm is sampled at the base rate on both sides: the fallback boost would
+                # over-sample the candidate exactly when it failed
+                reasons=()
+                if canary_sel is not None
+                else ((REASON_FALLBACK,) if chain and served != chain[0] else ()),
+                canary=canary_tag,
             )
 
         # Phase 12a: sampled shadow replay to a candidate model. Observe-only, same contract as above.
         shadow = getattr(app_state, "shadow", None)
-        if shadow is not None:
+        if (
+            shadow is not None and not candidate_arm
+        ):  # candidate-arm answers are not also mirrored (confounding)
             shadow.observe(
                 team=team,
                 request=enriched_request,

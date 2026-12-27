@@ -33,14 +33,20 @@ PENALTY_COST_RATIO = 1.1
 PENALTY_LATENCY_RATIO = 1.3
 
 
+def _parse_scores(raw: object) -> dict[str, float]:
+    d = json.loads(raw) if isinstance(raw, str) else raw
+    if not isinstance(d, dict):
+        raise TypeError("scores must be a dict")
+    return {str(k): float(v) for k, v in d.items()}
+
+
 def parse_pair(fields: dict) -> dict | None:
     """One shadow-pair record (stream fields or a JSONL object) -> a pair dict for `build_report`; None if
     it is malformed. Scores may be dicts or JSON strings."""
     try:
-        sp, sc = fields["scores_primary"], fields["scores_candidate"]
         out = {
-            "scores_primary": json.loads(sp) if isinstance(sp, str) else dict(sp),
-            "scores_candidate": json.loads(sc) if isinstance(sc, str) else dict(sc),
+            "scores_primary": _parse_scores(fields["scores_primary"]),
+            "scores_candidate": _parse_scores(fields["scores_candidate"]),
             "latency_ms_primary": float(fields["latency_ms_primary"]),
             "latency_ms_candidate": float(fields["latency_ms_candidate"]),
         }

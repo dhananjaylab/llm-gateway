@@ -36,7 +36,8 @@ def load_jsonl(path: str) -> list[dict]:
             line = line.strip()
             if line:
                 try:
-                    out.append(json.loads(line))
+                    val = json.loads(line)
+                    out.append(val if isinstance(val, dict) else {})
                 except ValueError:
                     out.append({})  # counted as malformed
     return out

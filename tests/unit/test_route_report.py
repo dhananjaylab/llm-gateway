@@ -179,11 +179,11 @@ def test_cli_usage_errors(tmp_path, capsys):
 
 async def test_load_redis_reads_the_stream_newest_first(monkeypatch):
     r = fakeredis.FakeAsyncRedis(decode_responses=True)
-    for rec in _many(3):
-        await r.xadd(route_report.STREAM_KEY, rec)
+    for i in range(3):
+        await r.xadd(route_report.STREAM_KEY, _rec(i, route=f"tier-{i}"))
     monkeypatch.setattr("redis.asyncio.from_url", lambda url, **kw: r)
     got = await route_report.load_redis("redis://x", 2)
-    assert len(got) == 2 and got[0]["route"] == "tier-1"
+    assert [g["route"] for g in got] == ["tier-2", "tier-1"]
 
 
 def test_min_pairs_applies_even_when_the_pairs_needed_are_fewer():

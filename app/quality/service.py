@@ -38,6 +38,7 @@ from opentelemetry.trace import Link, SpanKind
 from app.core.policy import redact_pii
 from app.quality.judge import JudgeError
 from app.quality.scorers import Sample, Scorer
+from app.quality.streaming import StreamCapture
 
 logger = logging.getLogger("gateway.quality")
 
@@ -45,6 +46,7 @@ STREAM_KEY = "eval:results"
 REASON_BASE = "base"
 REASON_FALLBACK = "fallback"
 REASON_SEMANTIC_HIT = "semantic_cache_hit"
+REASON_STREAM = "stream"  # recorded in the eval stream; not a boost reason, not a metric label
 _BOOST_REASONS = {REASON_FALLBACK, REASON_SEMANTIC_HIT}
 
 
@@ -166,20 +168,34 @@ class QualityService:
         if not self._sampler.take_slot():
             self._drop("rate_cap")
             return False
+        return self._enqueue(
+            team=team,
+            request=request,
+            response_id=response.id,
+            provider=response.provider,
+            model=response.model_served,
+            text=choice.message.content,
+            finish_reason=choice.finish_reason,
+            reasons=tuple(reasons),
+            canary=canary,
+        )
 
+    def _enqueue(
+        self, *, team, request, response_id, provider, model, text, finish_reason, reasons, canary
+    ) -> bool:
         limit = self._s.eval_max_content_chars
         messages = tuple((m.role, _cap(redact_pii(m.content), limit)) for m in request.messages if m.content)
         rf = getattr(request, "response_format", None)
         sample = Sample(
-            response_id=response.id,
+            response_id=response_id,
             team_id=team.team_id,
             route=request.model,
-            provider=response.provider,
-            model=response.model_served,
+            provider=provider,
+            model=model,
             system=None,  # the policy prefix is deliberately not forwarded to the judge
             messages=messages,
-            response_text=_cap(redact_pii(choice.message.content), limit),
-            finish_reason=choice.finish_reason,
+            response_text=_cap(redact_pii(text), limit),
+            finish_reason=finish_reason,
             json_expected=rf is not None and rf.type != "text",
             max_tokens=request.max_tokens,
             reasons=tuple(reasons),
@@ -193,6 +209,53 @@ class QualityService:
             return False
         self._set_depth()
         return True
+
+    # -- streaming (Phase 12c) ------------------------------------------------
+
+    def begin_stream(self, *, team, request) -> StreamCapture | None:
+        """Decide BEFORE the first chunk whether this stream is sampled; returns the capture to feed, or None.
+        Same opt-in, judge-team exclusion, base/team rate and per-minute cap as a non-streaming response;
+        no fallback boost, because which model will serve is not known yet. Never raises."""
+        try:
+            if not team.eval_enabled or team.team_id == self._s.eval_judge_team_id:
+                return None
+            if not self._sampler.draw(self._sampler.rate_for(team.eval_sample_rate, (REASON_BASE,))):
+                return None
+            if not self._sampler.take_slot():
+                self._drop("rate_cap")
+                return None
+            return StreamCapture(
+                limit=self._s.eval_stream_capture_chars, reasons=(REASON_BASE, REASON_STREAM)
+            )
+        except Exception:
+            logger.warning("quality begin_stream failed (ignored)", exc_info=True)
+            self._drop("observe_error")
+            return None
+
+    def finish_stream(self, *, team, request, capture: StreamCapture) -> bool:
+        """Called once, after the stream ended. Queues a clean capture for scoring; counts the skip otherwise.
+        Never raises."""
+        try:
+            skip = capture.skip_reason()
+            if skip is not None:
+                if self._metrics is not None:
+                    self._metrics.eval_stream_skipped_total.labels(reason=skip).inc()
+                return False
+            return self._enqueue(
+                team=team,
+                request=request,
+                response_id=capture.response_id,
+                provider=capture.provider,
+                model=capture.model_served,
+                text=capture.text,
+                finish_reason=capture.finish_reason,
+                reasons=capture.reasons,
+                canary=None,
+            )
+        except Exception:
+            logger.warning("quality finish_stream failed (ignored)", exc_info=True)
+            self._drop("observe_error")
+            return False
 
     # -- worker path ----------------------------------------------------------
 

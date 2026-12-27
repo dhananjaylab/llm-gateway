@@ -131,6 +131,7 @@ class GatewayMetrics:
     eval_score: Histogram
     eval_scored_total: Counter
     eval_dropped_total: Counter
+    eval_stream_skipped_total: Counter
     eval_queue_depth: Gauge
     eval_judge_calibrated: Gauge
     shadow_score: Histogram
@@ -407,6 +408,15 @@ def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
         canary_guard_errors_total=Counter(
             "gen_ai_canary_guard_errors_total",
             "Guard passes that could not read window counters or state (Phase 12b).",
+            registry=registry,
+        ),
+        eval_stream_skipped_total=Counter(
+            "gen_ai_eval_stream_skipped_total",
+            "Sampled streams that were not scored, by reason: over_cap (answer longer than "
+            "EVAL_STREAM_CAPTURE_CHARS), incomplete (client disconnect, upstream error, no finish), tools "
+            "(tool-call fragments). Expected skips, not pipeline failures: they are kept out of "
+            "gen_ai_eval_dropped_total so EvalDropRateHigh keeps its meaning (Phase 12c).",
+            ["reason"],
             registry=registry,
         ),
         eval_judge_calibrated=Gauge(

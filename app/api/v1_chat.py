@@ -545,6 +545,7 @@ async def chat_completions(
                     budget_enforcer=budget_enforcer,
                     pricing_table=pricing_table,
                     metrics=metrics,
+                    quality=getattr(app_state, "quality", None),  # Phase 12c: sampled stream scoring
                 ),
                 media_type="text/event-stream",
                 headers={
@@ -814,6 +815,7 @@ async def _stream_response(
     budget_enforcer,
     pricing_table,
     metrics=None,
+    quality=None,
 ):
     """
     Dual-pipeline streaming: forward each normalized chunk to the client
@@ -857,6 +859,12 @@ async def _stream_response(
     output-token estimate rather than silently under-billing to zero for
     the tool-call portion.
 
+    Phase 12c: when the team opted into online scoring and the sampling draw (made before the first chunk)
+    selects this stream, each chunk is mirrored into a capped capture (app/quality/streaming.py); a
+    stream that
+    ends cleanly is queued for scoring after billing, anything else is skipped and counted. Forwarding to the
+    client is unchanged and never waits on this.
+
     Phase 9b: unmodified. Streaming requests are ineligible for the cache
     on both the read and write sides (see app/caching/cache_gateway.py's
     eligibility gate) -- this function's body has nothing to add.
@@ -867,6 +875,12 @@ async def _stream_response(
     final_provider = None
     final_model_served = None
     accumulated_text = ""
+    capture = None
+    if quality is not None:
+        try:
+            capture = quality.begin_stream(team=team, request=request)
+        except Exception:  # scoring must never be able to fail a stream
+            logger.warning("stream capture begin failed (ignored)", exc_info=True)
 
     agen = fallback_router.stream_with_fallback(
         chain=chain,
@@ -875,6 +889,7 @@ async def _stream_response(
         tier_or_model=tier_or_model,
         team_id=team.team_id,
     )
+    capture_finished = False
     try:
         async for chunk in agen:
             if await http_request.is_disconnected():
@@ -882,6 +897,8 @@ async def _stream_response(
                     "client disconnected mid-stream, cancelling upstream call",
                     extra={"team_id": team.team_id, "provider": chunk.provider},
                 )
+                if capture is not None:
+                    capture.disconnected = True
                 break
 
             if not first_chunk_logged:
@@ -917,6 +934,12 @@ async def _stream_response(
             if chunk.tool_call_deltas:
                 for tool_delta in chunk.tool_call_deltas:
                     accumulated_text += tool_delta.arguments_delta
+            if capture is not None:
+                try:
+                    capture.feed(chunk)
+                except Exception:
+                    logger.warning("stream capture feed failed (ignored)", exc_info=True)
+                    capture = None
 
             yield f"data: {chunk.model_dump_json()}\n\n"
     except (ProviderError, FallbackExhaustedError) as exc:
@@ -1042,7 +1065,20 @@ async def _stream_response(
             metrics.request_duration_seconds.labels(
                 provider=final_provider or "", model=final_model_served or tier_or_model, status="200"
             ).observe(duration_s)
+        if capture is not None:
+            capture_finished = True
+            try:
+                quality.finish_stream(team=team, request=request, capture=capture)
+            except Exception:
+                logger.warning("stream capture finish failed (ignored)", exc_info=True)
     finally:
+        if capture is not None and not capture_finished:
+            # error / cancellation paths: count the capture as incomplete (synchronous, never raises)
+            capture.disconnected = True
+            try:
+                quality.finish_stream(team=team, request=request, capture=capture)
+            except Exception:
+                logger.warning("stream capture finish failed (ignored)", exc_info=True)
         await agen.aclose()
 
 

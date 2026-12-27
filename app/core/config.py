@@ -469,6 +469,9 @@ class GatewaySettings(BaseModel):
     eval_queue_max: int = 100
     eval_worker_concurrency: int = 2
     eval_max_content_chars: int = 4000  # per message / per response, bounds memory
+    eval_stream_capture_chars: int = (
+        16000  # streamed answers longer than this are skipped (counted), not scored
+    )
     eval_stream_maxlen: int = 10000  # approximate cap on the Redis stream `eval:results`
     eval_judge_enabled: bool = False
     eval_judge_team_id: str = "system-eval"  # its own budget + rate limits; never scored (loop guard)
@@ -598,6 +601,7 @@ def get_gateway_settings() -> GatewaySettings:
         eval_queue_max=int(os.environ.get("EVAL_QUEUE_MAX", "100")),
         eval_worker_concurrency=int(os.environ.get("EVAL_WORKER_CONCURRENCY", "2")),
         eval_max_content_chars=int(os.environ.get("EVAL_MAX_CONTENT_CHARS", "4000")),
+        eval_stream_capture_chars=int(os.environ.get("EVAL_STREAM_CAPTURE_CHARS", "16000")),
         eval_stream_maxlen=int(os.environ.get("EVAL_STREAM_MAXLEN", "10000")),
         eval_judge_enabled=_env_bool("EVAL_JUDGE_ENABLED", False),
         eval_judge_team_id=os.environ.get("EVAL_JUDGE_TEAM_ID", "system-eval"),

@@ -790,6 +790,49 @@
           ]
         }
       }
+    },
+    {
+      "id": 19,
+      "title": "Streamed responses skipped by scoring (per hour)",
+      "description": "Sampled streams that were NOT scored, by reason: over_cap (longer than EVAL_STREAM_CAPTURE_CHARS), tools (tool-call streams), incomplete (client left or upstream error). Skips are not random, so streamed scores describe short text-only answers. Deliberately not part of the eval drop counter.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 72,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (reason) (increase(gen_ai_eval_stream_skipped_total[1h]))",
+          "legendFormat": "{{reason}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "last",
+            "max"
+          ]
+        }
+      }
     }
   ]
 }

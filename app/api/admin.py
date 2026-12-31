@@ -49,13 +49,14 @@ rollback fast if something breaks").
 
 from __future__ import annotations
 
+import hmac
 import logging
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from app.core.config import get_gateway_settings
-from app.providers.registry import all_configured_provider_models
+from app.providers.registry import UnknownProviderError, all_configured_provider_models, resolve_model
 
 logger = logging.getLogger("gateway.admin")
 
@@ -63,7 +64,7 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 
 
 async def require_admin(
-    x_gateway_admin_key: str = Header(..., alias="X-Gateway-Admin-Key"),
+    x_gateway_admin_key: str | None = Header(default=None, alias="X-Gateway-Admin-Key"),
 ) -> str:
     """
     Dependency for every /admin/* route. Returns the resolved actor
@@ -72,8 +73,15 @@ async def require_admin(
     keys/SSO in a later phase would resolve a real principal here instead
     without changing any route's signature.
     """
-    settings = get_gateway_settings()
-    if not settings.gateway_admin_key or x_gateway_admin_key != settings.gateway_admin_key:
+    expected = get_gateway_settings().gateway_admin_key
+    # A missing header is the same 401 as a wrong one (not FastAPI's 422, which describes the header to
+    # whoever is probing). compare_digest takes as long for a near miss as for a wild guess; Starlette
+    # decodes header bytes as latin-1, so encoding it back gives exactly what the client sent.
+    if (
+        not expected
+        or not x_gateway_admin_key
+        or not hmac.compare_digest(x_gateway_admin_key.encode("latin-1"), expected.encode("utf-8"))
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={
@@ -374,6 +382,47 @@ async def get_tier(tier_name: str, request: Request, actor: str = Depends(requir
     return TierView(tier_name=tier_name, chain=chain)
 
 
+def _is_priced(pricing: dict, provider: str, model: str) -> bool:
+    """True if this model would be billed at a real rate. Same longest-prefix table billing reads, but a
+    name has to match exactly or continue with "-" (a dated snapshot), so "gpt-5.6-solx" is not taken for
+    "gpt-5.6-sol". A "provider:" row (Ollama) covers every model of that provider."""
+    prefix = f"{provider}:"
+    wanted = model.lower()
+    for key in pricing:
+        if key.startswith(prefix):
+            name = key[len(prefix) :].lower()
+            if not name or wanted == name or wanted.startswith(f"{name}-"):
+                return True
+    return False
+
+
+def _check_new_links(chain: list[str], current: list[str], pricing: dict) -> None:
+    """Refuse links the gateway could not serve or could not bill. Only links being ADDED are checked, so
+    a chain can still be reordered or trimmed when one of its existing providers has no API key."""
+    unknown: list[str] = []
+    unpriced: list[str] = []
+    for link in dict.fromkeys(chain):
+        if link in current:
+            continue
+        try:
+            resolve_model(link)
+        except UnknownProviderError:
+            unknown.append(link)
+            continue
+        provider, _, model = link.partition(":")
+        if not _is_priced(pricing, provider, model):
+            unpriced.append(link)
+    for kind, links, why in (
+        ("unknown_model_id", unknown, "not a <provider>:<model> id of a configured provider"),
+        ("unpriced_model", unpriced, "no pricing entry, so its spend would not count against budgets"),
+    ):
+        if links:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail={"error": {"type": kind, "message": f"{', '.join(links)}: {why}", "links": links}},
+            )
+
+
 @router.patch("/tiers/{tier_name}", response_model=TierView)
 async def patch_tier(
     tier_name: str, patch: TierPatch, request: Request, actor: str = Depends(require_admin)
@@ -382,6 +431,7 @@ async def patch_tier(
     before = tiers_config.chain_for(tier_name)
     if before is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"error": {"type": "tier_not_found"}})
+    _check_new_links(patch.chain, before, request.app.state.pricing)
 
     try:
         after = await request.app.state.tiers_store.update_tier(tier_name, patch.chain)
@@ -410,10 +460,23 @@ class PricingView(BaseModel):
 
 
 class PricingPatch(BaseModel):
+    """Omit a field to leave it alone. Send a cache rate as null to remove it (the model then bills no
+    separate cache rate); a null input or output rate is ignored, since every row needs both."""
+
     input_per_million: float | None = Field(default=None, ge=0)
     output_per_million: float | None = Field(default=None, ge=0)
     cache_read_per_million: float | None = Field(default=None, ge=0)
     cache_write_per_million: float | None = Field(default=None, ge=0)
+
+
+def _pricing_view(model_key: str, entry) -> PricingView:
+    return PricingView(
+        model_key=model_key,
+        input_per_million=entry.input_per_million,
+        output_per_million=entry.output_per_million,
+        cache_read_per_million=entry.cache_read_per_million,
+        cache_write_per_million=entry.cache_write_per_million,
+    )
 
 
 @router.get("/pricing", response_model=list[str])
@@ -426,13 +489,7 @@ async def get_pricing(model_key: str, request: Request, actor: str = Depends(req
     entry = request.app.state.pricing.get(model_key)
     if entry is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"error": {"type": "pricing_not_found"}})
-    return PricingView(
-        model_key=model_key,
-        input_per_million=entry.input_per_million,
-        output_per_million=entry.output_per_million,
-        cache_read_per_million=entry.cache_read_per_million,
-        cache_write_per_million=entry.cache_write_per_million,
-    )
+    return _pricing_view(model_key, entry)
 
 
 @router.patch("/pricing/{model_key}", response_model=PricingView)
@@ -443,15 +500,12 @@ async def patch_pricing(
     if before is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail={"error": {"type": "pricing_not_found"}})
 
-    changes = patch.model_dump(exclude_none=True)
+    changes = patch.model_dump(exclude_unset=True)
+    for required in ("input_per_million", "output_per_million"):
+        if changes.get(required) is None:
+            changes.pop(required, None)
     if not changes:
-        return PricingView(
-            model_key=model_key,
-            input_per_million=before.input_per_million,
-            output_per_million=before.output_per_million,
-            cache_read_per_million=before.cache_read_per_million,
-            cache_write_per_million=before.cache_write_per_million,
-        )
+        return _pricing_view(model_key, before)
 
     try:
         after = await request.app.state.pricing_store.update_pricing(model_key, changes)
@@ -464,22 +518,10 @@ async def patch_pricing(
         actor=actor,
         action="patch_pricing",
         team_id=model_key,
-        before={
-            "input_per_million": before.input_per_million,
-            "output_per_million": before.output_per_million,
-        },
-        after={
-            "input_per_million": after.input_per_million,
-            "output_per_million": after.output_per_million,
-        },
+        before=_pricing_view(model_key, before).model_dump(exclude={"model_key"}),
+        after=_pricing_view(model_key, after).model_dump(exclude={"model_key"}),
     )
-    return PricingView(
-        model_key=model_key,
-        input_per_million=after.input_per_million,
-        output_per_million=after.output_per_million,
-        cache_read_per_million=after.cache_read_per_million,
-        cache_write_per_million=after.cache_write_per_million,
-    )
+    return _pricing_view(model_key, after)
 
 
 # -- Phase 3: health + circuits (read-only, ahead of Phase 4 Grafana) --------

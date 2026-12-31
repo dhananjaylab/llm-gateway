@@ -144,6 +144,39 @@ async def delete_rule(route: str, request: Request, actor: str = Depends(require
     )
 
 
+class ScorerReportView(BaseModel):
+    n: int
+    primary_bad_rate: float
+    candidate_bad_rate: float
+    bad_rate_diff: float
+    diff_ci_low: float
+    diff_ci_high: float
+    primary_ok_candidate_bad: int
+    primary_bad_candidate_ok: int
+    mcnemar_p: float
+    mean_score_diff: float
+    verdict: str  # insufficient_data | candidate_worse | candidate_better | no_significant_difference
+    pairs_needed_for_delta: int | None
+
+
+class LatencyRatioView(BaseModel):
+    median: float
+    p95: float
+    n: int
+
+
+class ShadowReportView(BaseModel):
+    route: str
+    candidate: str | None
+    n_pairs: int
+    scorers: dict[str, ScorerReportView]
+    latency_ratio: LatencyRatioView | None
+    cost_ratio: float | None
+    judge_pairs: int
+    delta_for_pairs_needed: float
+    notes: list[str]
+
+
 def _pair(fields: dict) -> dict | None:
     try:
         out = {
@@ -160,7 +193,7 @@ def _pair(fields: dict) -> dict | None:
         return None
 
 
-@router.get("/report/{route:path}")
+@router.get("/report/{route:path}", response_model=ShadowReportView)
 async def report(
     route: str,
     request: Request,

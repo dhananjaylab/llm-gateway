@@ -132,7 +132,8 @@ from app.core.policy import apply_policy
 from app.core.pricing import calculate_cost_usd
 from app.core.schema import UnifiedChatRequest, UnifiedChatResponse, Usage
 from app.lifecycle.drain import DRAIN_SCOPE_KEY
-from app.observability.metrics import record_token_usage_and_cost
+from app.observability.attempts import begin_attempts
+from app.observability.metrics import observe_request_duration, record_token_usage_and_cost
 from app.observability.tracing import internal_span
 from app.providers.base import ProviderError
 from app.providers.registry import UnknownProviderError, resolve_model
@@ -363,11 +364,14 @@ async def chat_completions(
                                 model=cached_response.model_served,
                                 status="200",
                             ).inc()
-                            metrics.request_duration_seconds.labels(
+                            observe_request_duration(
+                                metrics,
+                                team_id=team.team_id,
                                 provider=cached_response.provider,
                                 model=cached_response.model_served,
                                 status="200",
-                            ).observe(duration_s)
+                                seconds=duration_s,
+                            )
                         return cached_response
 
             # Phase 9b: estimated off enriched_request (the redacted text
@@ -557,6 +561,7 @@ async def chat_completions(
             )
 
         # -- stage 7: walk the fallback chain (circuit check, retry, failover)
+        begin_attempts(app_state, enriched_request.model, stream=False)  # Phase 13a
         try:
             try:
                 adapter, provider_model, unified = await fallback_router.execute_non_streaming(
@@ -649,9 +654,14 @@ async def chat_completions(
             metrics.requests_total.labels(
                 team_id=team.team_id, provider=provider_label, model=model_label, status="200"
             ).inc()
-            metrics.request_duration_seconds.labels(
-                provider=provider_label, model=model_label, status="200"
-            ).observe(duration_s)
+            observe_request_duration(
+                metrics,
+                team_id=team.team_id,
+                provider=provider_label,
+                model=model_label,
+                status="200",
+                seconds=duration_s,
+            )
 
         # Phase 12b: attribute this request to its canary arm. The candidate arm counts as served
         # only when the
@@ -706,9 +716,14 @@ async def chat_completions(
             metrics.requests_total.labels(
                 team_id=team.team_id, provider=provider_label, model=model_label, status=str(exc.status_code)
             ).inc()
-            metrics.request_duration_seconds.labels(
-                provider=provider_label, model=model_label, status=str(exc.status_code)
-            ).observe(duration_s)
+            observe_request_duration(
+                metrics,
+                team_id=team.team_id,
+                provider=provider_label,
+                model=model_label,
+                status=str(exc.status_code),
+                seconds=duration_s,
+            )
         raise
 
 
@@ -882,6 +897,9 @@ async def _stream_response(
         except Exception:  # scoring must never be able to fail a stream
             logger.warning("stream capture begin failed (ignored)", exc_info=True)
 
+    # Phase 13a: set here, not in the handler -- this generator body is what drives the router.
+    app_state = getattr(getattr(http_request, "app", None), "state", None)
+    begin_attempts(app_state, tier_or_model, stream=True)
     agen = fallback_router.stream_with_fallback(
         chain=chain,
         resolve_fn=resolve_model,
@@ -966,11 +984,14 @@ async def _stream_response(
                 model=final_model_served or tier_or_model,
                 status="streaming_error",
             ).inc()
-            metrics.request_duration_seconds.labels(
+            observe_request_duration(
+                metrics,
+                team_id=team.team_id,
                 provider=final_provider or "",
                 model=final_model_served or tier_or_model,
                 status="streaming_error",
-            ).observe(duration_s)
+                seconds=duration_s,
+            )
         if isinstance(exc, FallbackExhaustedError):
             yield f"event: error\ndata: {json.dumps(_fallback_exhausted_response(exc))}\n\n"
         else:
@@ -1010,11 +1031,14 @@ async def _stream_response(
                 model=final_model_served or tier_or_model,
                 status=status_label,
             ).inc()
-            metrics.request_duration_seconds.labels(
+            observe_request_duration(
+                metrics,
+                team_id=team.team_id,
                 provider=final_provider or "",
                 model=final_model_served or tier_or_model,
                 status=status_label,
-            ).observe(duration_s)
+                seconds=duration_s,
+            )
         billing = _reconcile_and_bill_partial(
             team=team,
             org=org,
@@ -1062,9 +1086,14 @@ async def _stream_response(
                 model=final_model_served or tier_or_model,
                 status="200",
             ).inc()
-            metrics.request_duration_seconds.labels(
-                provider=final_provider or "", model=final_model_served or tier_or_model, status="200"
-            ).observe(duration_s)
+            observe_request_duration(
+                metrics,
+                team_id=team.team_id,
+                provider=final_provider or "",
+                model=final_model_served or tier_or_model,
+                status="200",
+                seconds=duration_s,
+            )
         if capture is not None:
             capture_finished = True
             try:

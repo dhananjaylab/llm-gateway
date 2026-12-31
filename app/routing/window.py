@@ -80,6 +80,20 @@ class Totals:
         return quantile(self.lat, 0.95)
 
 
+def arm_summary(t: Totals) -> dict:
+    """One arm's window as numbers a person can read. Used by the canary detail route and kept on the
+    rollback record. A rate is None (not 0) when there is nothing to divide by."""
+    return {
+        "requests": t.n,
+        "error_rate": (t.err / t.n) if t.n else None,
+        "served_p95_seconds": t.p95,
+        "scored": t.scored,
+        "heuristic_bad_rate": (t.bad / t.scored) if t.scored else None,
+        "judge_scored": t.jscored,
+        "judge_bad_rate": (t.jbad / t.jscored) if t.jscored else None,
+    }
+
+
 def _key(tier: str, run_id: str, variant: str, minute: int) -> str:
     return f"routing:canary:win:{tier}:{run_id}:{variant}:{minute}"
 

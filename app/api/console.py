@@ -33,7 +33,7 @@ def build_console_router(directory: str | Path) -> APIRouter:
 
     def serve(path: str) -> FileResponse:
         # /console/api is kept for the sign-in phase; a screen must never answer for it.
-        if path == "api" or path.startswith("api/"):
+        if path == "api" or path.startswith("api/") or len(path) > 1024:
             raise _not_found()
         try:
             target = (root / path).resolve()

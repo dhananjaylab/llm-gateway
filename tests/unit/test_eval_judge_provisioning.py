@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -60,6 +61,8 @@ async def test_rerunning_updates_model_and_budget_and_can_rotate_the_key():
 
 def test_the_budget_is_required_and_the_key_must_come_from_the_environment():
     env = {"PATH": "/usr/bin:/bin"}
+    if "SYSTEMROOT" in os.environ:
+        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
     no_budget = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True, env=env)
     assert no_budget.returncode == 2 and "--budget-usd" in no_budget.stderr
     no_key = subprocess.run(

@@ -19,7 +19,7 @@ from tests.unit.conftest import DATA_SCIENCE_KEY, FakeAdapter
 
 def test_missing_admin_key_is_rejected(client):
     resp = client.get("/admin/limits/data-science")
-    assert resp.status_code == 422  # FastAPI: required header missing
+    assert resp.status_code == 401  # same answer as a wrong key
 
 
 def test_wrong_admin_key_is_rejected(client):
@@ -30,7 +30,7 @@ def test_wrong_admin_key_is_rejected(client):
 
 def test_patch_without_admin_key_is_rejected(client):
     resp = client.patch("/admin/limits/data-science", json={"rpm_cap": 5})
-    assert resp.status_code == 422
+    assert resp.status_code == 401
 
 
 # -- limits: read, write, 404, hot-reload --------------------------------
@@ -204,7 +204,7 @@ def test_list_tiers_returns_every_seeded_tier_name(client, admin_headers):
 
 def test_patch_tier_without_admin_key_is_rejected(client):
     resp = client.patch("/admin/tiers/tier-1-reasoning", json={"chain": ["ollama:llama3.2"]})
-    assert resp.status_code == 422
+    assert resp.status_code == 401
 
 
 def test_patch_tier_404s_for_an_unknown_tier(client, admin_headers):

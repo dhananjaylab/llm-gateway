@@ -175,7 +175,7 @@ async def test_the_refresh_loop_picks_up_a_record_written_by_another_pod(fake_re
 
 def test_calibration_endpoints_need_the_admin_key(client):
     assert client.get("/admin/evals/calibration", headers={"X-Gateway-Admin-Key": "nope"}).status_code == 401
-    assert client.put("/admin/evals/calibration", json=body()).status_code == 422
+    assert client.put("/admin/evals/calibration", json=body()).status_code == 401
     assert (
         client.put(
             "/admin/evals/calibration", json=body(), headers={"X-Gateway-Admin-Key": "nope"}

@@ -23,7 +23,7 @@ from dataclasses import asdict, dataclass
 
 from app.quality.stats import wilson
 from app.routing.canary_store import Canary, CanaryTriggers
-from app.routing.window import CanaryWindow, Totals
+from app.routing.window import CanaryWindow, Totals, arm_summary
 
 logger = logging.getLogger("gateway.routing.guard")
 
@@ -160,11 +160,9 @@ class CanaryGuard:
             await self._window.flush()  # include this pod's own recent traffic
             for canary in self._store.active():
                 totals = await self._window.read(canary.tier, canary.run_id, canary.triggers.window_minutes)
+                calibrated = self._calibration_status() == "calibrated"
                 results = evaluate(
-                    canary.triggers,
-                    totals["baseline"],
-                    totals["candidate"],
-                    judge_calibrated=self._calibration_status() == "calibrated",
+                    canary.triggers, totals["baseline"], totals["candidate"], judge_calibrated=calibrated
                 )
                 breached = [r for r in results if r.breached]
                 if not breached:
@@ -174,7 +172,16 @@ class CanaryGuard:
                     canary.tier,
                     canary.run_id,
                     trigger=first.name,
-                    detail={"breached": [r.as_dict() for r in breached], "candidate": canary.candidate},
+                    # Phase 13a: everything the decision was made from. The window counters it is computed
+                    # from expire, so this is the only place the numbers survive.
+                    detail={
+                        "breached": [r.as_dict() for r in breached],
+                        "candidate": canary.candidate,
+                        "results": [r.as_dict() for r in results],
+                        "arms": {arm: arm_summary(totals[arm]) for arm in ("baseline", "candidate")},
+                        "window_minutes": canary.triggers.window_minutes,
+                        "judge_calibrated": calibrated,
+                    },
                 )
                 if done is None:
                     continue  # another pod (or an admin) got there first
@@ -206,7 +213,14 @@ class CanaryGuard:
                 action="canary_rollback",
                 team_id=f"canary:{before.tier}",
                 before={"state": before.state, "weight": before.weight, "candidate": before.candidate},
-                after={"state": after.state, "weight": 0.0, "trigger": after.rollback.trigger},
+                # `detail` also goes to the audit log because the canary record itself is removed when
+                # someone acknowledges the rollback (DELETE, or a new run on the route).
+                after={
+                    "state": after.state,
+                    "weight": 0.0,
+                    "trigger": after.rollback.trigger,
+                    "detail": after.rollback.detail,
+                },
             )
         except Exception:
             logger.warning("canary rollback audit failed", exc_info=True)

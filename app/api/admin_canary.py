@@ -20,13 +20,14 @@ from __future__ import annotations
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel
 
 from app.api.admin import require_admin
 from app.core.pricing import _lookup
 from app.providers.registry import UnknownProviderError, resolve_model
 from app.routing.canary_store import Canary, CanaryIn
 from app.routing.guard import evaluate
-from app.routing.window import Totals
+from app.routing.window import arm_summary
 
 router = APIRouter(prefix="/admin/routing", tags=["admin"])
 
@@ -52,16 +53,38 @@ def _snap(c: Canary) -> dict:
     return {"state": c.state, "weight": c.weight, "candidate": c.candidate, "run_id": c.run_id}
 
 
-def _arm(t: Totals) -> dict:
-    return {
-        "requests": t.n,
-        "error_rate": (t.err / t.n) if t.n else None,
-        "served_p95_seconds": t.p95,
-        "scored": t.scored,
-        "heuristic_bad_rate": (t.bad / t.scored) if t.scored else None,
-        "judge_scored": t.jscored,
-        "judge_bad_rate": (t.jbad / t.jscored) if t.jscored else None,
-    }
+class ArmView(BaseModel):
+    requests: int
+    error_rate: float | None
+    served_p95_seconds: float | None
+    scored: int
+    heuristic_bad_rate: float | None
+    judge_scored: int
+    judge_bad_rate: float | None
+
+
+class TriggerView(BaseModel):
+    name: str
+    evaluated: bool
+    breached: bool
+    observed: float | None
+    threshold: float
+    n_baseline: int
+    n_candidate: int
+    note: str | None
+
+
+class CanaryDetailView(BaseModel):
+    canary: Canary
+    window_minutes: int
+    baseline: ArmView
+    candidate: ArmView
+    triggers: list[TriggerView]
+    duration_hours: float
+    min_duration_met: bool
+    degraded: bool
+    judge_calibrated: bool
+    notes: list[str]
 
 
 @router.get("/canaries", response_model=list[Canary])
@@ -69,7 +92,7 @@ async def list_canaries(request: Request, actor: str = Depends(require_admin)):
     return _store(request).all()
 
 
-@router.get("/canaries/{route:path}")
+@router.get("/canaries/{route:path}", response_model=CanaryDetailView)
 async def get_canary(route: str, request: Request, actor: str = Depends(require_admin)):
     store = _store(request)
     canary = await store.read(route)
@@ -83,8 +106,8 @@ async def get_canary(route: str, request: Request, actor: str = Depends(require_
     return {
         "canary": canary,
         "window_minutes": canary.triggers.window_minutes,
-        "baseline": _arm(totals["baseline"]),
-        "candidate": _arm(totals["candidate"]),
+        "baseline": arm_summary(totals["baseline"]),
+        "candidate": arm_summary(totals["candidate"]),
         "triggers": [r.as_dict() for r in results],
         "duration_hours": round(hours, 2),
         "min_duration_met": hours >= canary.triggers.min_duration_hours,

@@ -102,6 +102,11 @@ class PricingStore:
             mapping["cache_write_per_million"] = pricing.cache_write_per_million
         pipe = self._redis.pipeline(transaction=True)
         pipe.hset(_pricing_key(model_key), mapping=mapping)
+        # Phase 13a: HSET leaves fields that are not in `mapping`, so a cleared cache rate has to be
+        # deleted or the old value comes back on the next refresh.
+        cleared = [f for f in ("cache_read_per_million", "cache_write_per_million") if f not in mapping]
+        if cleared:
+            pipe.hdel(_pricing_key(model_key), *cleared)
         pipe.sadd(_PRICING_IDS_KEY, model_key)
         await pipe.execute()
 
@@ -144,8 +149,8 @@ class PricingStore:
 
     async def update_pricing(self, model_key: str, patch: dict) -> ModelPricing:
         """Raises KeyError if the model_key doesn't exist. `patch` is a
-        dict of already-validated, present-only fields (mirrors every other
-        `*Patch.model_dump(exclude_none=True)` call site in this codebase)."""
+        dict of already-validated fields; a field that is absent is kept, and a
+        cache rate present as None is removed."""
         exists = await self._redis.sismember(_PRICING_IDS_KEY, model_key)
         if not exists:
             raise KeyError(model_key)

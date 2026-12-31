@@ -1,0 +1,5 @@
+/* Placeholder for /console until the built application replaces it. No inline styles or scripts here:
+   the page's Content-Security-Policy refuses them. */
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; padding: 3rem 1.5rem; }
+main { max-width: 40rem; margin: 0 auto; }

@@ -110,6 +110,8 @@ services:
       # a default Prometheus 3.x install, matching Grafana's own k6
       # remote-write documentation.
       - "--enable-feature=remote-write-receiver"
+      # Phase 13a: the console's longest view is a calendar month; Prometheus keeps 15 days by default.
+      - "--storage.tsdb.retention.time=45d"
     volumes:
       - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./deploy/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro

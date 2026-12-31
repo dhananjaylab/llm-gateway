@@ -61,6 +61,7 @@ _DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "teams.y
 _DEFAULT_PRICING_PATH = Path(__file__).resolve().parents[2] / "config" / "pricing.yaml"
 _DEFAULT_TIERS_PATH = Path(__file__).resolve().parents[2] / "config" / "tiers.yaml"
 _DEFAULT_ORGS_PATH = Path(__file__).resolve().parents[2] / "config" / "orgs.yaml"
+_DEFAULT_CONSOLE_DIR = Path(__file__).resolve().parents[1] / "console"  # app/console
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _last_loaded_dotenv_root: Path | None = None
 DEFAULT_ORG_ID = "default-org"
@@ -507,6 +508,16 @@ class GatewaySettings(BaseModel):
     routing_flush_seconds: float = 5.0  # window counters are batched, never written per request
     routing_guard_interval_seconds: float = 30.0
 
+    # -- Phase 13a: admin console ----------------------------------------------
+    # The console is static files the gateway serves at /console. It holds no data of its own: everything
+    # it shows comes from the admin API, which needs the admin key.
+    console_enabled: bool = True
+    console_dir: str = str(_DEFAULT_CONSOLE_DIR)
+    grafana_url: str | None = None  # link target shown in the console; unset = no link
+    # How often each pod re-reads circuit state into the circuit_breaker_state gauge, so a pod that has not
+    # routed to a model lately does not keep reporting a stale state. 0 disables the refresh.
+    circuit_gauge_refresh_seconds: float = 10.0
+
     # -- Phase 10a: lifecycle / graceful drain -------------------------------
     # See docs/PHASE10_KICKOFF_SCOPING.md Sec 4 and decision D3. The
     # invariant that matters: uvicorn's `--timeout-graceful-shutdown` must be
@@ -626,6 +637,10 @@ def get_gateway_settings() -> GatewaySettings:
         routing_stale_after_seconds=float(os.environ.get("ROUTING_STALE_AFTER_SECONDS", "60")),
         routing_flush_seconds=float(os.environ.get("ROUTING_FLUSH_SECONDS", "5")),
         routing_guard_interval_seconds=float(os.environ.get("ROUTING_GUARD_INTERVAL_SECONDS", "30")),
+        console_enabled=_env_bool("CONSOLE_ENABLED", True),
+        console_dir=os.environ.get("CONSOLE_DIR") or str(_DEFAULT_CONSOLE_DIR),
+        grafana_url=os.environ.get("GRAFANA_URL") or None,
+        circuit_gauge_refresh_seconds=float(os.environ.get("CIRCUIT_GAUGE_REFRESH_SECONDS", "10")),
         drain_timeout_seconds=float(os.environ.get("DRAIN_TIMEOUT_SECONDS", "45")),
         drain_background_timeout_seconds=float(os.environ.get("DRAIN_BACKGROUND_TIMEOUT_SECONDS", "5")),
         listener_backoff_base_seconds=float(os.environ.get("LISTENER_BACKOFF_BASE_SECONDS", "0.5")),

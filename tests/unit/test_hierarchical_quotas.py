@@ -284,7 +284,7 @@ async def test_a_successful_request_reconciles_and_bills_both_team_and_org(app, 
 
 def test_get_org_requires_admin_key(client):
     resp = client.get(f"/admin/orgs/{DEFAULT_ORG_ID}")
-    assert resp.status_code == 422
+    assert resp.status_code == 401
 
 
 def test_get_org_returns_seeded_defaults(client, admin_headers):

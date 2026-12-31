@@ -93,6 +93,10 @@ class GatewayMetrics:
     token_usage_total: Counter
     cost_usd_total: Counter
     request_duration_seconds: Histogram
+    # Phase 13a (see app/observability/attempts.py for what counts as an attempt).
+    provider_attempts_total: Counter
+    provider_attempt_duration_seconds: Histogram
+    team_request_duration_seconds: Histogram
     time_to_first_token_seconds: Histogram
     fallback_events_total: Counter
     circuit_breaker_state: Gauge
@@ -175,6 +179,26 @@ def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
             "gen_ai_server_request_duration_seconds",
             "End-to-end request latency distribution.",
             ["provider", "model", "status"],
+            buckets=_REQUEST_DURATION_BUCKETS,
+            registry=registry,
+        ),
+        provider_attempts_total=Counter(
+            "gen_ai_provider_attempts_total",
+            "Fallback chain links tried or skipped, one per link per request (retries are inside a link).",
+            ["route", "provider", "model", "outcome"],
+            registry=registry,
+        ),
+        provider_attempt_duration_seconds=Histogram(
+            "gen_ai_provider_attempt_duration_seconds",
+            "Time one link took. For streams this is the time to the first chunk.",
+            ["provider", "model", "outcome", "mode"],
+            buckets=_REQUEST_DURATION_BUCKETS,
+            registry=registry,
+        ),
+        team_request_duration_seconds=Histogram(
+            "gen_ai_team_request_duration_seconds",
+            "End-to-end request latency per team.",
+            ["team_id", "status"],
             buckets=_REQUEST_DURATION_BUCKETS,
             registry=registry,
         ),
@@ -456,3 +480,12 @@ def record_token_usage_and_cost(
             ).inc(count)
     if cost_usd:
         metrics.cost_usd_total.labels(team_id=team_id, provider=provider, model=model).inc(cost_usd)
+
+
+def observe_request_duration(
+    metrics: GatewayMetrics, *, team_id: str, provider: str, model: str, status: str, seconds: float
+) -> None:
+    """One call per finished request: feeds the existing per-model histogram and the per-team one, so
+    the two cannot drift apart. Team and model are separate histograms to keep the series count down."""
+    metrics.request_duration_seconds.labels(provider=provider, model=model, status=status).observe(seconds)
+    metrics.team_request_duration_seconds.labels(team_id=team_id, status=status).observe(seconds)

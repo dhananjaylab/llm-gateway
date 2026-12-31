@@ -58,8 +58,11 @@ from redis.asyncio import Redis
 
 from app.api.admin import router as admin_router
 from app.api.admin_canary import router as admin_canary_router
+from app.api.admin_directory import router as admin_directory_router
 from app.api.admin_quality import router as admin_quality_router
 from app.api.admin_routing import router as admin_routing_router
+from app.api.console import build_console_router
+from app.api.security_headers import SecurityHeadersMiddleware
 from app.api.v1_chat import router as v1_chat_router
 from app.caching.cache_gateway import CacheGateway
 from app.caching.embedding import FastEmbedProvider
@@ -77,6 +80,8 @@ from app.core.tiers_store import TiersConfigStore
 from app.lifecycle.drain import DrainState, LifecycleMiddleware, install_sigterm_drain
 from app.lifecycle.redis_topology import TopologyStatus, watch_master
 from app.lifecycle.supervisor import ListenerStatus, supervise_pubsub
+from app.observability import circuit_gauge
+from app.observability.attempts import ObservedCircuitBreaker, ObservedHealthTracker
 from app.observability.metrics import build_metrics
 from app.observability.tracing import init_tracing
 from app.providers.registry import all_configured_provider_models, close_all_adapters, resolve_model
@@ -311,11 +316,13 @@ def _build_lifespan(redis_client_override: Redis | None):
             base_delay_seconds=settings.retry_base_delay_seconds,
             max_delay_seconds=settings.retry_max_delay_seconds,
         )
+        # Phase 13a: the router (and only the router) sees wrappers that count each attempt. The health
+        # prober and the admin routes keep the real objects.
         app.state.fallback_router = FallbackRouter(
-            circuit_breaker=app.state.circuit_breaker,
+            circuit_breaker=ObservedCircuitBreaker(app.state.circuit_breaker, app.state.metrics),
             retry_policy=retry_policy,
             tiers_config=app.state.tiers_config,
-            health_tracker=app.state.health_tracker,
+            health_tracker=ObservedHealthTracker(app.state.health_tracker, app.state.metrics),
             tracer=app.state.tracer,
             metrics=app.state.metrics,
             capture_content=settings.otel_capture_message_content,
@@ -414,6 +421,18 @@ def _build_lifespan(redis_client_override: Redis | None):
                 )
         else:
             logger.info("HEALTH_CHECK_ENABLED=false — active health probing is disabled")
+
+        # Phase 13a: keep the circuit state gauge current even for links this pod has not used lately.
+        circuit_gauge_task: asyncio.Task | None = None
+        if app.state.metrics is not None and settings.circuit_gauge_refresh_seconds > 0:
+            circuit_gauge_task = asyncio.create_task(
+                circuit_gauge.run_forever(
+                    metrics=app.state.metrics,
+                    circuit_breaker=app.state.circuit_breaker,
+                    tiers_config=app.state.tiers_config,
+                    interval=settings.circuit_gauge_refresh_seconds,
+                )
+            )
 
         # Phase 9b: optional memory-hygiene sweep (app/caching/sweep.py) --
         # only worth running when caching is actually on; NOT a correctness
@@ -595,6 +614,10 @@ def _build_lifespan(redis_client_override: Redis | None):
                 health_checker_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await health_checker_task
+            if circuit_gauge_task is not None:
+                circuit_gauge_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await circuit_gauge_task
             if cache_sweeper_task is not None:
                 cache_sweeper_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -665,6 +688,10 @@ def create_app(*, redis_client: Redis | None = None, span_exporter_override=None
     app.include_router(admin_quality_router)
     app.include_router(admin_routing_router)
     app.include_router(admin_canary_router)
+    app.include_router(admin_directory_router)
+    if settings.console_enabled:
+        app.include_router(build_console_router(settings.console_dir))
+    app.add_middleware(SecurityHeadersMiddleware)  # Phase 13a: /admin and /console only
     # Outermost user middleware (added last): counts in-flight requests and
     # enforces drain. Tracing was wired above, before any ASGI call.
     app.add_middleware(LifecycleMiddleware, drain=app.state.drain)

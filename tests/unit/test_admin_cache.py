@@ -278,7 +278,7 @@ async def test_purge_503s_when_no_cache_gateway_is_wired(admin_headers):
 async def test_cache_admin_routes_require_the_admin_key():
     app = await _build_app()
     async with _client(app) as client:
-        assert (await client.get("/admin/cache/stats/data-science")).status_code == 422
-        assert (await client.post("/admin/cache/purge/data-science")).status_code == 422
+        assert (await client.get("/admin/cache/stats/data-science")).status_code == 401
+        assert (await client.post("/admin/cache/purge/data-science")).status_code == 401
         wrong = {"X-Gateway-Admin-Key": "wrong"}
         assert (await client.post("/admin/cache/purge/data-science", headers=wrong)).status_code == 401

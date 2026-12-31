@@ -14,7 +14,7 @@ import asyncio
 
 def test_get_health_requires_admin_key(client):
     resp = client.get("/admin/health")
-    assert resp.status_code == 422
+    assert resp.status_code == 401
 
 
 def test_get_health_rejects_a_wrong_admin_key(client):
@@ -63,7 +63,7 @@ def test_get_health_reflects_a_recorded_outcome(client, admin_headers):
 
 def test_get_circuits_requires_admin_key(client):
     resp = client.get("/admin/circuits")
-    assert resp.status_code == 422
+    assert resp.status_code == 401
 
 
 def test_get_circuits_reports_closed_for_every_pair_by_default(client, admin_headers):

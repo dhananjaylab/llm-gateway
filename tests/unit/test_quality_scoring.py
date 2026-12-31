@@ -622,7 +622,7 @@ def test_eval_config_rejects_invalid_values(client, admin_headers, body):
 
 
 def test_eval_admin_requires_the_admin_key_and_404s_unknown_teams(client, admin_headers):
-    assert client.get("/admin/evals/config/data-science").status_code == 422
+    assert client.get("/admin/evals/config/data-science").status_code == 401
     assert (
         client.get("/admin/evals/config/data-science", headers={"X-Gateway-Admin-Key": "nope"}).status_code
         == 401

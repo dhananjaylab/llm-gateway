@@ -123,10 +123,46 @@ async def test_a_stream_that_breaks_part_way_is_a_stream_error_not_a_second_atte
     async with running_app_client(app) as client:
         await _allow(app, TIER)
         await _chat(client, stream=True)
-    assert _attempts(app, TIER, PRIMARY, "success") == 1
     assert _attempts(app, TIER, PRIMARY, "stream_error") == 1
+    assert _attempts(app, TIER, PRIMARY, "success") == 0, "one outcome per link"
     assert _attempts(app, TIER, PRIMARY, "error") == 0
-    assert _timed(app, PRIMARY, "success", "stream") == 1
+    assert _timed(app, PRIMARY, "success", "stream") == 1, "the first chunk did arrive"
+
+
+class _Quiet:
+    async def record_outcome(self, **kw):
+        pass
+
+
+def _count(metrics, outcome) -> float:
+    labels = {"route": "unknown", "provider": "p", "model": "m", "outcome": outcome}
+    return metrics.registry.get_sample_value("gen_ai_provider_attempts_total", labels) or 0.0
+
+
+async def test_a_stream_success_is_counted_once_and_only_when_the_stream_ends():
+    metrics = build_metrics()
+    tracker = ObservedHealthTracker(_Quiet(), metrics)
+    ctx = begin_attempts(None, "x", stream=True)
+    await tracker.record_outcome(provider="p", model="m", ok=True, latency_ms=5.0)
+    assert _count(metrics, "success") == 0, "it can still break"
+    ctx.finish()
+    ctx.finish()
+    assert _count(metrics, "success") == 1
+
+
+async def test_a_stream_that_never_finishes_cleanly_still_counts_when_closed(app, monkeypatch):
+    """A client that goes away mid-stream is not a provider failure."""
+    _providers(monkeypatch, primary=FakeAdapter())
+
+    async def gone(self):
+        return True
+
+    async with running_app_client(app) as client:
+        await _allow(app, TIER)
+        monkeypatch.setattr("starlette.requests.Request.is_disconnected", gone)
+        await _chat(client, stream=True)
+    assert _attempts(app, TIER, PRIMARY, "success") == 1
+    assert _attempts(app, TIER, PRIMARY, "stream_error") == 0
 
 
 async def test_one_requests_success_does_not_carry_into_the_next(app, monkeypatch):

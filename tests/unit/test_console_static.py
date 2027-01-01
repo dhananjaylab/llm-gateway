@@ -39,10 +39,21 @@ def test_screens_get_the_index_page(client, path):
     _assert_console_headers(response)
 
 
-def test_assets_are_served_for_long_term_caching(client):
-    response = client.get("/console/assets/console.css")
+def test_everything_the_placeholder_links_to_is_served(client):
+    links = re.findall(r'(?:href|src)="(/console/[^"]+)"', (PLACEHOLDER / "index.html").read_text())
+    assert links and all(client.get(link).status_code == 200 for link in links), links
+
+
+def test_the_placeholder_stylesheet_is_revalidated(client):
+    """Its name has no content hash, so a browser must not keep it past a release."""
+    response = client.get("/console/console.css")
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/css")
-    assert "immutable" in response.headers["cache-control"]
+    assert response.headers["cache-control"] == "no-cache"
+
+
+def test_nothing_under_assets_in_the_placeholder_is_cached_for_a_year_without_a_hash():
+    unhashed = [p.name for p in (PLACEHOLDER / "assets").rglob("*") if p.is_file()]
+    assert not unhashed, "only a build that hashes file names may write to assets/"
 
 
 @pytest.mark.parametrize(
@@ -77,6 +88,15 @@ def _client_for(monkeypatch, fake_redis, **env):
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     return TestClient(create_app(redis_client=fake_redis))
+
+
+def test_built_assets_are_served_for_long_term_caching(monkeypatch, fake_redis, tmp_path):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<title>built</title>")
+    (tmp_path / "assets" / "index-3f9a1c.css").write_text("body{}")
+    with _client_for(monkeypatch, fake_redis, CONSOLE_DIR=str(tmp_path)) as client:
+        response = client.get("/console/assets/index-3f9a1c.css")
+    assert response.status_code == 200 and "immutable" in response.headers["cache-control"]
 
 
 def test_a_symlink_out_of_the_console_folder_is_not_followed(monkeypatch, fake_redis, tmp_path):

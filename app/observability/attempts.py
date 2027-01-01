@@ -5,24 +5,28 @@ Phase 13a: count every provider attempt, including the ones a client never sees.
 failed over from OpenAI to Anthropic shows up only as an Anthropic success, so nothing in /metrics says
 OpenAI failed. These counters add one row per chain link tried:
 
-  success       the link answered
+  success       the link answered (a stream: and did not break afterwards)
   error         the link failed (after its retries), whether or not the chain moved on
   skipped_open  the circuit was open, so the link was skipped without a network call
   stream_error  the link started streaming and then failed part-way
+
+Each link gets exactly one of these per request. The router reports a stream as successful when its first
+chunk arrives, and may report a failure later, so a stream's success is held until the stream ends.
 
 How it is wired: FallbackRouter already reports each of these to its circuit breaker and health tracker.
 The two wrappers below sit between the router and those objects and count what passes through, so
 app/resilience/ is not modified. Only the router gets the wrappers. The background health prober keeps the
 real tracker, so probes are not counted as traffic.
 
-`route` and the "was this link already successful" memory travel in a context variable that
-app/api/v1_chat.py sets just before it calls the router.
+`route` and the held stream successes travel in a context variable that app/api/v1_chat.py sets just before
+it calls the router. For a stream it also calls `finish()` on it when the stream ends.
 """
 
 from __future__ import annotations
 
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from typing import Any
 
 UNKNOWN_ROUTE = "unknown"
 DIRECT_ROUTE = "direct"  # the client named a provider:model instead of a tier
@@ -32,7 +36,14 @@ DIRECT_ROUTE = "direct"  # the client named a provider:model instead of a tier
 class AttemptContext:
     route: str
     mode: str  # "stream" | "unary"
-    succeeded: set[tuple[str, str]] = field(default_factory=set)
+    # Streams that started and have not broken: (provider, model) -> the metrics to count them on.
+    open_streams: dict[tuple[str, str], Any] = field(default_factory=dict)
+
+    def finish(self) -> None:
+        """Count every stream that ended without breaking. Safe to call more than once; never awaits."""
+        while self.open_streams:
+            (provider, model), metrics = self.open_streams.popitem()
+            _increment(metrics, self.route, provider, model, "success")
 
 
 _current: ContextVar[AttemptContext | None] = ContextVar("gateway_attempt_context", default=None)
@@ -46,10 +57,17 @@ def route_label(app_state, requested_model: str) -> str:
     return requested_model if tiers_config.chain_for(requested_model) else DIRECT_ROUTE
 
 
-def begin_attempts(app_state, requested_model: str, *, stream: bool) -> None:
-    _current.set(
-        AttemptContext(route=route_label(app_state, requested_model), mode="stream" if stream else "unary")
-    )
+def begin_attempts(app_state, requested_model: str, *, stream: bool) -> AttemptContext:
+    ctx = AttemptContext(route=route_label(app_state, requested_model), mode="stream" if stream else "unary")
+    _current.set(ctx)
+    return ctx
+
+
+def _increment(metrics, route: str, provider: str, model: str, outcome: str) -> None:
+    if metrics is not None:
+        metrics.provider_attempts_total.labels(
+            route=route, provider=provider, model=model, outcome=outcome
+        ).inc()
 
 
 class _Wrapper:
@@ -61,12 +79,8 @@ class _Wrapper:
         return getattr(self._inner, name)
 
     def _count(self, provider: str, model: str, outcome: str) -> None:
-        if self._metrics is None:
-            return
         ctx = _current.get()
-        self._metrics.provider_attempts_total.labels(
-            route=ctx.route if ctx else UNKNOWN_ROUTE, provider=provider, model=model, outcome=outcome
-        ).inc()
+        _increment(self._metrics, ctx.route if ctx else UNKNOWN_ROUTE, provider, model, outcome)
 
 
 class ObservedCircuitBreaker(_Wrapper):
@@ -84,13 +98,15 @@ class ObservedHealthTracker(_Wrapper):
         pair = (provider, model)
         if ok:
             outcome = "success"
-            if ctx is not None:
-                ctx.succeeded.add(pair)
-        elif ctx is not None and pair in ctx.succeeded:
+        elif ctx is not None and pair in ctx.open_streams:
             outcome = "stream_error"  # the router's second report for a stream that broke part-way
+            del ctx.open_streams[pair]
         else:
             outcome = "error"
-        self._count(provider, model, outcome)
+        if outcome == "success" and ctx is not None and ctx.mode == "stream":
+            ctx.open_streams[pair] = self._metrics  # counted by finish(), unless it breaks first
+        else:
+            self._count(provider, model, outcome)
         # A mid-stream failure carries no timing of its own (the router reports 0), so it is not observed.
         if self._metrics is not None and outcome != "stream_error":
             self._metrics.provider_attempt_duration_seconds.labels(

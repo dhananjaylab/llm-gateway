@@ -184,7 +184,7 @@ def build_metrics(registry: CollectorRegistry | None = None) -> GatewayMetrics:
         ),
         provider_attempts_total=Counter(
             "gen_ai_provider_attempts_total",
-            "Fallback chain links tried or skipped, one per link per request (retries are inside a link).",
+            "Chain links tried or skipped, one outcome per link per request; streams count when they end.",
             ["route", "provider", "model", "outcome"],
             registry=registry,
         ),

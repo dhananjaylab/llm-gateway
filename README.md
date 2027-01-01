@@ -345,7 +345,7 @@ and Phase 6 (portfolio polish) remain.
 
 ```bash
 python -m venv .venv && source .venv/bin/activate      # or .venv\Scripts\activate on Windows
-pip install -r requirements.txt                          # includes pytest/respx — repo doesn't split runtime/dev deps
+pip install -r requirements.txt                          # includes pytest/respx; ruff is in requirements-dev.txt
 cp .env.example .env                                     # fill in whichever provider keys you have; Redis required (docker-compose up -d)
 uvicorn app.main:app --reload --port 8000
 ```

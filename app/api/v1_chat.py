@@ -899,7 +899,7 @@ async def _stream_response(
 
     # Phase 13a: set here, not in the handler -- this generator body is what drives the router.
     app_state = getattr(getattr(http_request, "app", None), "state", None)
-    begin_attempts(app_state, tier_or_model, stream=True)
+    attempt_ctx = begin_attempts(app_state, tier_or_model, stream=True)
     agen = fallback_router.stream_with_fallback(
         chain=chain,
         resolve_fn=resolve_model,
@@ -1101,6 +1101,7 @@ async def _stream_response(
             except Exception:
                 logger.warning("stream capture finish failed (ignored)", exc_info=True)
     finally:
+        attempt_ctx.finish()  # Phase 13a: a stream that did not break counts as one success
         if capture is not None and not capture_finished:
             # error / cancellation paths: count the capture as incomplete (synchronous, never raises)
             capture.disconnected = True

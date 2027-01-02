@@ -62,6 +62,9 @@ from app.api.admin_directory import router as admin_directory_router
 from app.api.admin_quality import router as admin_quality_router
 from app.api.admin_routing import router as admin_routing_router
 from app.api.console import build_console_router
+from app.api.console_api import operator as console_operator_router
+from app.api.console_api import router as console_api_router
+from app.api.console_session import router as console_session_router
 from app.api.security_headers import SecurityHeadersMiddleware
 from app.api.v1_chat import router as v1_chat_router
 from app.caching.cache_gateway import CacheGateway
@@ -69,6 +72,9 @@ from app.caching.embedding import FastEmbedProvider
 from app.caching.exact_cache import ExactMatchCache
 from app.caching.semantic_cache import SemanticCache
 from app.caching.sweep import CacheSweeper
+from app.console_auth.oidc import OidcClient
+from app.console_auth.service import ConsoleAuth
+from app.console_auth.sessions import SessionStore
 from app.core.audit import AuditLog
 from app.core.config import get_gateway_settings, load_orgs_config, load_teams_config, load_tiers_config
 from app.core.org_store import OrgConfigStore
@@ -200,7 +206,32 @@ async def _listen_for_full_refresh(
     )
 
 
-def _build_lifespan(redis_client_override: Redis | None):
+def _build_console_auth(settings, redis_client: Redis, http: httpx.AsyncClient) -> ConsoleAuth:
+    oidc = OidcClient(
+        issuer=settings.console_oidc_issuer,
+        internal_url=settings.console_oidc_internal_url,
+        client_id=settings.console_oidc_client_id,
+        client_secret=settings.console_oidc_client_secret,
+        redirect_uri=f"{settings.console_public_url}/console/api/auth/callback",
+        http=http,
+    )
+    sessions = SessionStore(
+        redis_client,
+        idle_seconds=settings.console_session_idle_seconds,
+        max_seconds=settings.console_session_max_seconds,
+    )
+    return ConsoleAuth(
+        oidc=oidc,
+        sessions=sessions,
+        public_url=settings.console_public_url,
+        client_secret=settings.console_oidc_client_secret,
+        recheck_seconds=settings.console_session_recheck_seconds,
+    )
+
+
+def _build_lifespan(
+    redis_client_override: Redis | None, console_http_override: httpx.AsyncClient | None = None
+):
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         settings = get_gateway_settings()
@@ -260,6 +291,14 @@ def _build_lifespan(redis_client_override: Redis | None):
             max_queue_length=settings.batch_queue_max_length,
         )
         app.state.audit_log = AuditLog(redis_client)
+        # Phase 13b: console sign-in. Nothing is contacted until somebody signs in, so the gateway starts
+        # and serves traffic with the identity provider down.
+        console_http: httpx.AsyncClient | None = None
+        app.state.console_auth = None
+        if settings.console_sign_in_enabled:
+            console_http = console_http_override or httpx.AsyncClient(timeout=10.0)
+            app.state.console_http = console_http
+            app.state.console_auth = _build_console_auth(settings, redis_client, console_http)
         app.state.pricing = load_pricing(settings.pricing_path)
         # Phase 9a: hot-reload for $ pricing (docs/PHASE9A_IMPLEMENTATION_GUIDE.md).
         # `table=app.state.pricing` — PricingStore.refresh() mutates THIS
@@ -598,6 +637,8 @@ def _build_lifespan(redis_client_override: Redis | None):
             await app.state.calibration.aclose()
             if judge_client is not None:
                 await judge_client.aclose()
+            if console_http is not None and console_http_override is None:
+                await console_http.aclose()
             listener_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await listener_task
@@ -644,7 +685,12 @@ def _build_lifespan(redis_client_override: Redis | None):
     return lifespan
 
 
-def create_app(*, redis_client: Redis | None = None, span_exporter_override=None) -> FastAPI:
+def create_app(
+    *,
+    redis_client: Redis | None = None,
+    span_exporter_override=None,
+    console_http_override: httpx.AsyncClient | None = None,
+) -> FastAPI:
     settings = get_gateway_settings()
 
     app = FastAPI(
@@ -656,7 +702,7 @@ def create_app(*, redis_client: Redis | None = None, span_exporter_override=None
             "fallback chains and circuit breakers, Phase 9a's config hot-reload, "
             "and Phase 9b's two-layer exact/semantic response cache."
         ),
-        lifespan=_build_lifespan(redis_client),
+        lifespan=_build_lifespan(redis_client, console_http_override),
     )
     # Phase 10a: lifecycle state exists BEFORE the lifespan runs because the
     # middleware below needs it from the very first request.
@@ -689,6 +735,10 @@ def create_app(*, redis_client: Redis | None = None, span_exporter_override=None
     app.include_router(admin_routing_router)
     app.include_router(admin_canary_router)
     app.include_router(admin_directory_router)
+    if settings.console_sign_in_enabled:  # Phase 13b: before the static files, which own /console/*
+        app.include_router(console_session_router)
+        app.include_router(console_api_router)
+        app.include_router(console_operator_router)
     if settings.console_enabled:
         app.include_router(build_console_router(settings.console_dir))
     app.add_middleware(SecurityHeadersMiddleware)  # Phase 13a: /admin and /console only

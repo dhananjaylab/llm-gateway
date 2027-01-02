@@ -52,6 +52,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 import yaml
 from dotenv import load_dotenv
@@ -518,6 +519,43 @@ class GatewaySettings(BaseModel):
     # routed to a model lately does not keep reporting a stale state. 0 disables the refresh.
     circuit_gauge_refresh_seconds: float = 10.0
 
+    # -- Phase 13b: console sign-in (docs/phase13b/PHASE13B_IMPLEMENTATION_GUIDE.md) --
+    # Off until CONSOLE_OIDC_ISSUER is set. /admin keeps using the admin key either way.
+    console_oidc_issuer: str | None = None  # exactly as the provider names itself
+    console_oidc_internal_url: str | None = None  # same realm, as this process reaches it, if different
+    console_oidc_client_id: str = "gateway-console"
+    console_oidc_client_secret: str | None = None
+    console_public_url: str | None = None  # the address people type; the redirect URI is built from it
+    console_session_idle_seconds: int = Field(default=1800, gt=0)
+    console_session_max_seconds: int = Field(default=28800, gt=0)
+    console_session_recheck_seconds: float = Field(default=300.0, ge=0.0)
+    console_prometheus_url: str | None = None  # for trend charts; unset = no trends
+
+    @property
+    def console_sign_in_enabled(self) -> bool:
+        return self.console_enabled and bool(self.console_oidc_issuer)
+
+    @model_validator(mode="after")
+    def _console_sign_in_is_complete(self) -> GatewaySettings:
+        # Fail at startup, not at the first person who tries to sign in.
+        if not self.console_sign_in_enabled:
+            return self
+        if not self.console_oidc_client_secret or not self.console_public_url:
+            needs = "CONSOLE_OIDC_CLIENT_SECRET and CONSOLE_PUBLIC_URL"
+            raise ValueError(f"CONSOLE_OIDC_ISSUER also needs {needs}")
+        for name, url in (
+            ("CONSOLE_PUBLIC_URL", self.console_public_url),
+            ("CONSOLE_OIDC_ISSUER", self.console_oidc_issuer),
+        ):
+            parts = urlsplit(url)
+            local = parts.hostname in {"localhost", "127.0.0.1", "::1"}
+            if not parts.hostname or not (parts.scheme == "https" or (parts.scheme == "http" and local)):
+                raise ValueError(f"{name} must be an https URL (http is accepted for localhost only)")
+        public = urlsplit(self.console_public_url)
+        if public.path.strip("/") or public.query or public.fragment:
+            raise ValueError("CONSOLE_PUBLIC_URL is the address only, without a path or query")
+        return self
+
     # -- Phase 10a: lifecycle / graceful drain -------------------------------
     # See docs/PHASE10_KICKOFF_SCOPING.md Sec 4 and decision D3. The
     # invariant that matters: uvicorn's `--timeout-graceful-shutdown` must be
@@ -641,6 +679,15 @@ def get_gateway_settings() -> GatewaySettings:
         console_dir=os.environ.get("CONSOLE_DIR") or str(_DEFAULT_CONSOLE_DIR),
         grafana_url=os.environ.get("GRAFANA_URL") or None,
         circuit_gauge_refresh_seconds=float(os.environ.get("CIRCUIT_GAUGE_REFRESH_SECONDS", "10")),
+        console_oidc_issuer=os.environ.get("CONSOLE_OIDC_ISSUER") or None,
+        console_oidc_internal_url=os.environ.get("CONSOLE_OIDC_INTERNAL_URL") or None,
+        console_oidc_client_id=os.environ.get("CONSOLE_OIDC_CLIENT_ID") or "gateway-console",
+        console_oidc_client_secret=os.environ.get("CONSOLE_OIDC_CLIENT_SECRET") or None,
+        console_public_url=(os.environ.get("CONSOLE_PUBLIC_URL") or "").rstrip("/") or None,
+        console_session_idle_seconds=int(os.environ.get("CONSOLE_SESSION_IDLE_SECONDS", "1800")),
+        console_session_max_seconds=int(os.environ.get("CONSOLE_SESSION_MAX_SECONDS", "28800")),
+        console_session_recheck_seconds=float(os.environ.get("CONSOLE_SESSION_RECHECK_SECONDS", "300")),
+        console_prometheus_url=os.environ.get("CONSOLE_PROMETHEUS_URL") or None,
         drain_timeout_seconds=float(os.environ.get("DRAIN_TIMEOUT_SECONDS", "45")),
         drain_background_timeout_seconds=float(os.environ.get("DRAIN_BACKGROUND_TIMEOUT_SECONDS", "5")),
         listener_backoff_base_seconds=float(os.environ.get("LISTENER_BACKOFF_BASE_SECONDS", "0.5")),

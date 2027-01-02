@@ -54,7 +54,8 @@ config: {}
 #  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.observability:4318/v1/traces"
 #  CACHE_ENABLED: "false"
 
-# Secrets: provider API keys, GATEWAY_ADMIN_KEY, REDIS_PASSWORD, REDIS_SENTINEL_PASSWORD, SLACK_WEBHOOK_URL.
+# Secrets: provider API keys, GATEWAY_ADMIN_KEY, REDIS_PASSWORD, REDIS_SENTINEL_PASSWORD, SLACK_WEBHOOK_URL,
+# CONSOLE_OIDC_CLIENT_SECRET.
 secrets:
   existingSecret: "" # name of a Secret whose keys are the env var names (recommended)
   create: false # dev only: render a Secret from `data` below (values land in Helm release history)
@@ -110,6 +111,12 @@ networkPolicy:
     enabled: false
     cidrs: []
     port: 4318
+  # Phase 13b console sign-in: the OpenID provider and Prometheus, when they run in the cluster
+  # or do not listen on 443. A provider reached over HTTPS on 443 is already covered above.
+  consoleEgress:
+    namespaces: [] # e.g. [identity, monitoring]
+    cidrs: []
+    ports: [8080, 9090]
 
 serviceMonitor: # needs the Prometheus Operator CRDs
   enabled: false

@@ -5,11 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Gateway console</title>
   <link rel="stylesheet" href="/console/console.css">
+  <script src="/console/console.js" defer></script>
 </head>
 <body>
   <main>
     <h1>Gateway console</h1>
     <p>The console screens are not installed yet. Until they are, use the admin API with your admin key.</p>
+    <p id="status" role="status"></p>
+    <p>
+      <button id="sign-in" type="button" hidden>Sign in</button>
+      <button id="sign-out" type="button" hidden>Sign out</button>
+    </p>
   </main>
 </body>
 </html>

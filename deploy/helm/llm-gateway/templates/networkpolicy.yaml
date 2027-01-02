@@ -56,4 +56,20 @@ spec:
       ports:
         - {port: {{ .Values.networkPolicy.otlp.port }}, protocol: TCP}
     {{- end }}
+    {{- if or .Values.networkPolicy.consoleEgress.namespaces .Values.networkPolicy.consoleEgress.cidrs }}
+    # Console sign-in provider and Prometheus
+    - to:
+        {{- range .Values.networkPolicy.consoleEgress.namespaces }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . | quote }}
+        {{- end }}
+        {{- range .Values.networkPolicy.consoleEgress.cidrs }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports:
+        {{- range .Values.networkPolicy.consoleEgress.ports }}
+        - {port: {{ . }}, protocol: TCP}
+        {{- end }}
+    {{- end }}
 {{- end }}

@@ -1,0 +1,149 @@
+{
+  "realm": "llm-gateway",
+  "enabled": true,
+  "displayName": "LLM Gateway (local development)",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "bruteForceProtected": true,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "clients": [
+    {
+      "clientId": "gateway-console",
+      "name": "LLM Gateway console",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${CONSOLE_OIDC_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:8000/console/api/auth/callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "console roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-client-role-mapper",
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "usermodel.clientRoleMapping.clientId": "gateway-console",
+            "claim.name": "resource_access.${client_id}.roles",
+            "jsonType.label": "String",
+            "multivalued": "true"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "claim.name": "groups",
+            "full.path": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "roles": {
+    "client": {
+      "gateway-console": [
+        {
+          "name": "operator",
+          "description": "Reads everything in the console"
+        },
+        {
+          "name": "team-lead",
+          "description": "Reads the teams named by the user's /teams/ groups"
+        }
+      ]
+    }
+  },
+  "groups": [
+    {
+      "name": "teams",
+      "subGroups": [
+        {
+          "name": "data-science"
+        },
+        {
+          "name": "product-eng"
+        },
+        {
+          "name": "batch-devs"
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "demo-operator",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "demo-operator@example.com",
+      "firstName": "Olivia",
+      "lastName": "Operator",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${CONSOLE_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "gateway-console": [
+          "operator"
+        ]
+      }
+    },
+    {
+      "username": "demo-lead",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "demo-lead@example.com",
+      "firstName": "Lee",
+      "lastName": "Lead",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${CONSOLE_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "gateway-console": [
+          "team-lead"
+        ]
+      },
+      "groups": [
+        "/teams/data-science"
+      ]
+    },
+    {
+      "username": "demo-visitor",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "demo-visitor@example.com",
+      "firstName": "Vic",
+      "lastName": "Visitor",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${CONSOLE_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant G as Gateway /console/api
+    participant K as Keycloak (realm llm-gateway)
+    participant R as Redis
+    participant P as Prometheus
+    B->>G: GET /auth/login
+    G-->>B: redirect to Keycloak, signed 10-minute cookie (state, nonce, PKCE verifier)
+    B->>K: user signs in
+    K-->>B: redirect to /auth/callback with a one-time code
+    B->>G: GET /auth/callback
+    G->>K: exchange code (client secret + PKCE)
+    K-->>G: ID token (roles, groups) and refresh token
+    G->>R: create session, keyed by a hash of the cookie
+    G-->>B: HttpOnly SameSite=Strict session cookie
+    B->>G: GET a screen's data
+    G->>R: load session
+    opt last checked more than 5 minutes ago
+        G->>K: refresh (disabled account, role and team changes)
+        K-->>G: new ID token, or refusal which ends the session
+    end
+    Note over G: operator reads everything<br/>team lead reads own teams only
+    G->>R: same reads the admin API uses
+    G->>P: named query, team filter added by the gateway
+    G-->>B: only what this role may see
+    Note over B,G: Scripts keep using /admin with the admin key

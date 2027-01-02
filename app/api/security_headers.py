@@ -19,6 +19,8 @@ _CONSOLE_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "X-Frame-Options": "DENY",
 }
+# Phase 13b: these carry the same data as /admin, plus session cookies.
+_CONSOLE_API_HEADERS = {**_CONSOLE_HEADERS, "Cache-Control": "no-store"}
 # Admin responses carry team, budget and audit data: no browser or proxy should keep a copy.
 _ADMIN_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
@@ -26,6 +28,8 @@ _ADMIN_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosnif
 def _headers_for(path: str) -> dict[str, str] | None:
     if path == "/admin" or path.startswith("/admin/"):
         return _ADMIN_HEADERS
+    if path.startswith("/console/api/"):
+        return _CONSOLE_API_HEADERS
     if path == "/console" or path.startswith("/console/"):
         return _CONSOLE_HEADERS
     return None

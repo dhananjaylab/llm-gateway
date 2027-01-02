@@ -1,0 +1,35 @@
+# Phase 13b: console sign-in against a local Keycloak. For development only: the passwords and the client
+# secret below are public. Run it on top of the normal stack:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.signin.yml up -d --build
+#
+# then open http://localhost:8000/console and sign in as demo-operator, demo-lead (team data-science) or
+# demo-visitor (no role, to see the refusal). Password: demo-console-pass.
+#
+# It is a separate file so that the default stack, and CI, do not have to start Keycloak.
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      # The address the browser uses, which is also the issuer in every token.
+      KC_HOSTNAME: http://localhost:8080
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      # Filled into the ${...} placeholders of the realm file at import.
+      CONSOLE_OIDC_CLIENT_SECRET: ${CONSOLE_OIDC_CLIENT_SECRET:-dev-only-console-secret-change-me}
+      CONSOLE_DEMO_PASSWORD: ${CONSOLE_DEMO_PASSWORD:-demo-console-pass}
+    volumes:
+      - ./deploy/keycloak/llm-gateway-realm.json:/opt/keycloak/data/import/llm-gateway-realm.json:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  gateway:
+    environment:
+      CONSOLE_OIDC_ISSUER: http://localhost:8080/realms/llm-gateway
+      # Inside the compose network "localhost" is the gateway itself.
+      CONSOLE_OIDC_INTERNAL_URL: http://keycloak:8080/realms/llm-gateway
+      CONSOLE_OIDC_CLIENT_SECRET: ${CONSOLE_OIDC_CLIENT_SECRET:-dev-only-console-secret-change-me}
+      CONSOLE_PUBLIC_URL: http://localhost:8000
+      CONSOLE_PROMETHEUS_URL: http://prometheus:9090
